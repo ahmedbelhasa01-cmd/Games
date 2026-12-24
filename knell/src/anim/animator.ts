@@ -7,7 +7,7 @@ import { Rig } from './rig';
 import { angleDiff, clamp, clamp01, damp, MonoCurve, Spring } from '../core/math';
 
 /** One attack / roll / reaction: a clip played through a game-time -> clip-time warp. */
-export interface ActionSpec { clip: string; warp?: readonly (readonly [number, number])[]; dur?: number; rm?: number; rmSide?: number; blendIn?: number; mirror?: boolean; /** pelvis height offset over game time, metres */ lift?: readonly (readonly [number, number])[] }
+export interface ActionSpec { clip: string; warp?: readonly (readonly [number, number])[]; dur?: number; rm?: number; rmSide?: number; blendIn?: number; mirror?: boolean; /** pelvis height offset over game time, metres */ lift?: readonly (readonly [number, number])[]; /** extra spine pitch / yaw over game time, radians: weight and settle the clip lacks */ lean?: readonly (readonly [number, number])[]; twist?: readonly (readonly [number, number])[]; /** weight over game time of pulling the weapon head to lowY (model metres above the floor): tall swingers, short targets */ low?: readonly (readonly [number, number])[]; lowY?: number; /** metres the grip slides toward the butt over game time */ slide?: readonly (readonly [number, number])[] }
 export interface LocoSet { idle: string; walk: string; run: string; sprint: string; /** m/s where each gait is pure */ vWalk: number; vRun: number; vSprint: number; upper?: string; upperW?: number; idleUpper?: string; idleRate?: number; walkRate?: number }
 export interface GripSpec { pos: [number, number, number]; rot: [number, number, number]; /** off-hand grip point along the weapon's -Y handle, metres; undefined = one-handed */ off?: number; offRot?: [number, number, number]; carry?: { bone: string } }
 
@@ -16,12 +16,12 @@ export class Animator {
   // locomotion
   phase = 0; lv = { x: 0, z: 0 }; private spd = 0; private warpYaw = 0; private rev = 0; loco!: LocoSet; private idleT = 0;
   // action
-  act: { spec: ActionSpec; clip: Clip; curve: MonoCurve | null; lift: MonoCurve | null; t: number; dur: number } | null = null;
+  act: { spec: ActionSpec; clip: Clip; curve: MonoCurve | null; lift: MonoCurve | null; lean: MonoCurve | null; twist: MonoCurve | null; low: MonoCurve | null; slide: MonoCurve | null; t: number; dur: number } | null = null; /** distance from grip to weapon head, model metres */ tip = 1; /** the weapon head may not sink below this height, model metres (null = off) */ tipFloor: number | null = null; private slideS = 0; private leanS = 0; private twistS = 0;
   // overlay (upper body)
   ov: { clip: Clip; curve: MonoCurve | null; t: number; dur: number; w: number; target: number; fade: number; mask: Float32Array; hold: boolean } | null = null;
   masks: Record<'upper' | 'arms' | 'armR' | 'armL', Float32Array>;
   gripR: GripPose; gripL: GripPose; gripRW = 1; gripLW = 0; sock: ReturnType<typeof handSocket>; sockL: ReturnType<typeof handSocket>;
-  weaponPos = new Vector3(); weaponQuat = new Quaternion(); grip: GripSpec | null = null; offIK = 0; offIKTarget = 0; offSlide = 0;
+  weaponPos = new Vector3(); weaponQuat = new Quaternion(); grip: GripSpec | null = null; offIK = 0; offIKTarget = 0; offSlide = 0; /** per-attack off-hand position; the hand lets go, travels and re-grips when it changes sides */ offOverride: number | null = null; private offCur = 0;
   // procedural additive
   flinchX = new Spring(0, 0, 15, 0.42); flinchZ = new Spring(0, 0, 15, 0.42); leanX = 0; leanZ = 0; lookYaw = 0; lookPitch = 0; private lookYawS = 0; private lookPitchS = 0; lookW = 1; private backLean = 0;
   breathe = 0; time = 0; pelScale = 1; footIK = true; rmOut: [number, number] = [0, 0]; con: [number, number] = [1, 1]; spineAdd = new Vector3();
@@ -33,7 +33,7 @@ export class Animator {
   }
   play(spec: ActionSpec, blend?: number) {
     const clip = this.lib.get(spec.clip); const curve = spec.warp ? new MonoCurve(spec.warp) : null;
-    this.act = { spec, clip, curve, lift: spec.lift ? new MonoCurve(spec.lift) : null, t: 0, dur: spec.dur ?? (spec.warp ? spec.warp[spec.warp.length - 1][0] : clip.dur) };
+    this.act = { spec, clip, curve, lift: spec.lift ? new MonoCurve(spec.lift) : null, lean: spec.lean ? new MonoCurve(spec.lean) : null, twist: spec.twist ? new MonoCurve(spec.twist) : null, low: spec.low ? new MonoCurve(spec.low) : null, slide: spec.slide ? new MonoCurve(spec.slide) : null, t: 0, dur: spec.dur ?? (spec.warp ? spec.warp[spec.warp.length - 1][0] : clip.dur) };
     this.inert.request(blend ?? spec.blendIn ?? 0.14);
   }
   stop(blend = 0.22) { if (this.act) { this.act = null; this.inert.request(blend); } }
@@ -89,7 +89,8 @@ export class Animator {
     }
     this.backLean = damp(this.backLean, !this.act && this.rev > 0.5 && this.spd > 0.6 ? clamp01(this.spd / 3) : 0, 8, dt); if (this.backLean > 0.01) { rig.rotateModel(pel, q.setFromAxisAngle(X, -0.16 * this.backLean)); rig.fkChain(pel); }
     const fx = this.flinchX.step(dt), fz = this.flinchZ.step(dt);
-    const lx = fx - 0.24 * this.backLean + this.leanX + this.spineAdd.x, lz = fz + this.leanZ + this.spineAdd.z, ly = this.spineAdd.y;
+    this.leanS = damp(this.leanS, this.act?.lean?.at(this.act.t) ?? 0, 22, dt); this.twistS = damp(this.twistS, this.act?.twist?.at(this.act.t) ?? 0, 22, dt);
+    const lx = fx + this.leanS - 0.24 * this.backLean + this.leanX + this.spineAdd.x, lz = fz + this.leanZ + this.spineAdd.z, ly = this.spineAdd.y + this.twistS;
     if (Math.abs(lx) + Math.abs(lz) + Math.abs(ly) > 0.001) for (const [b, k] of [[s1, 0.4], [s2, 0.35], [s3, 0.25]] as const) { q.setFromAxisAngle(X, lx * k); rig.rotateModel(b, q); rig.fkChain(b); q.setFromAxisAngle(Z, lz * k); rig.rotateModel(b, q); rig.fkChain(b); if (ly) { q.setFromAxisAngle(Y, ly * k); rig.rotateModel(b, q); rig.fkChain(b); } }
     this.lookYawS = damp(this.lookYawS, clamp(this.lookYaw, -1.1, 1.1) * this.lookW, 7, dt); this.lookPitchS = damp(this.lookPitchS, clamp(this.lookPitch, -0.5, 0.6) * this.lookW, 7, dt);
     if (Math.abs(this.lookYawS) + Math.abs(this.lookPitchS) > 0.01) for (const [b, k] of [['neck_01', 0.4], ['head', 0.6]] as const) { const i = rig.i(b); q.setFromAxisAngle(Y, this.lookYawS * k); rig.rotateModel(i, q); rig.fkChain(i); q.setFromAxisAngle(X.set(Math.cos(this.lookYawS), 0, -Math.sin(this.lookYawS)), this.lookPitchS * k); rig.rotateModel(i, q); rig.fkChain(i); X.set(1, 0, 0); }
@@ -99,12 +100,24 @@ export class Animator {
     this.feet.gait = !this.act && this.spd > 1.6; if (this.footIK) this.feet.solve(dt, pos, yaw, scale, vel, this.con, ground, airborne);
     this.solveWeapon(dt);
   }
+  /** swing the right arm and part of the spine about the shoulder so the weapon head passes at a chosen height; the off-hand follows through IK */
+  private aimLow() {
+    const a = this.act, w = clamp01(a?.low?.at(a.t) ?? 0); if (w < 0.01 || !a) return; const rig = this.rig, h = rig.i('hand_r'), sh = rig.i('upperarm_r'), y = a.spec.lowY ?? 0.42, q = new Quaternion();
+    const solve = () => { const tip = new Vector3(0, this.tip, 0).applyQuaternion(rig.rot(h, new Quaternion()).multiply(this.sock.quat)).add(rig.pos(h, new Vector3())), p = rig.pos(sh, new Vector3()), d = tip.sub(p), r = Math.hypot(d.x, d.z), R = d.length(); const want = Math.asin(clamp((y - p.y) / R, -0.95, 0.95)); const al = clamp(want - Math.atan2(d.y, r), -1.1, 0.4); return { al: al * w, ax: new Vector3(-d.z / (r || 1), 0, d.x / (r || 1)) }; };
+    let s = solve(); for (const [b, k] of [['spine_01', 0.14], ['spine_02', 0.14], ['spine_03', 0.12]] as const) { const i = rig.i(b); rig.rotateModel(i, q.setFromAxisAngle(s.ax, s.al * k)); rig.fkChain(i); }
+    s = solve(); rig.rotateModel(sh, q.setFromAxisAngle(s.ax, s.al)); rig.fkChain(sh);
+  }
+  /** keep a big weapon out of the floor: raise the arm about the shoulder just enough */
+  private clampFloor(y: number) {
+    const rig = this.rig, h = rig.i('hand_r'), sh = rig.i('upperarm_r'); const tip = new Vector3(0, this.tip + this.slideS, 0).applyQuaternion(rig.rot(h, new Quaternion()).multiply(this.sock.quat)).add(rig.pos(h, new Vector3())); if (tip.y >= y) return; const p = rig.pos(sh, new Vector3()), d = tip.sub(p), r = Math.hypot(d.x, d.z), R = d.length(); const al = clamp(Math.asin(clamp((y - p.y) / R, -0.99, 0.99)) - Math.atan2(d.y, r), 0, 0.9); rig.rotateModel(sh, new Quaternion().setFromAxisAngle(new Vector3(-d.z / (r || 1), 0, d.x / (r || 1)), al)); rig.fkChain(sh);
+  }
   solveWeapon(dt: number) {
-    const rig = this.rig, h = rig.i('hand_r'), g = this.grip; if (!g) return; const hq = rig.rot(h, new Quaternion()), hp = rig.pos(h, new Vector3());
-    this.weaponQuat.copy(hq).multiply(this.sock.quat).multiply(eul(g.rot)); this.weaponPos.set(...g.pos).applyQuaternion(this.sock.quat).add(this.sock.pos).applyQuaternion(hq).add(hp);
-    this.offIK = damp(this.offIK, g.off !== undefined ? this.offIKTarget : 0, 16, dt); this.gripLW = Math.max(this.gripLWBase, g.off !== undefined ? this.offIK : 0);
+    const rig = this.rig, h = rig.i('hand_r'), g = this.grip; if (!g) return; this.slideS = damp(this.slideS, this.act?.slide?.at(this.act.t) ?? 0, 16, dt); this.aimLow(); if (this.tipFloor !== null) this.clampFloor(this.tipFloor); const hq = rig.rot(h, new Quaternion()), hp = rig.pos(h, new Vector3());
+    this.weaponQuat.copy(hq).multiply(this.sock.quat).multiply(eul(g.rot)); this.weaponPos.set(g.pos[0], g.pos[1] + this.slideS, g.pos[2]).applyQuaternion(this.sock.quat).add(this.sock.pos).applyQuaternion(hq).add(hp);
+    const goal = (this.offOverride ?? g.off ?? 0) + this.offSlide; const regrip = Math.abs(goal - this.offCur) > 0.22; if (regrip && this.offIK < 0.12) this.offCur = goal; else if (!regrip) this.offCur = damp(this.offCur, goal, 16, dt);
+    this.offIK = damp(this.offIK, g.off !== undefined && !regrip ? this.offIKTarget : 0, 16, dt); this.gripLW = Math.max(this.gripLWBase, g.off !== undefined ? this.offIK : 0);
     if (g.off !== undefined && this.offIK > 0.01) {
-      const hl = rig.i('hand_l'); const up = new Vector3(0, 1, 0).applyQuaternion(this.weaponQuat); const gp = this.weaponPos.clone().addScaledVector(up, -(g.off + this.offSlide));
+      const hl = rig.i('hand_l'); const up = new Vector3(0, 1, 0).applyQuaternion(this.weaponQuat); const gp = this.weaponPos.clone().addScaledVector(up, -this.offCur);
       // left socket: +Y out of the thumb side along the handle, palm facing the haft
       const want = this.weaponQuat.clone().multiply(eul(g.offRot ?? [0, 0, 0])); // orientation of left fist frame
       const hlq = want.multiply(this.sockL.quat.clone().invert()); const cur = rig.rot(hl, new Quaternion());

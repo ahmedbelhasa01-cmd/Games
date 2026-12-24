@@ -11,7 +11,7 @@ import type { CharacterModel } from './model';
 let NEXT = 1;
 const Y = new Vector3(0, 1, 0);
 export interface ActorOpts { name: string; team: 'player' | 'foe'; model: CharacterModel; scale?: number; radius?: number; height?: number; hp: number; poise: number; hurt?: HurtDef[]; mass?: number }
-export interface Running { def: AttackDef; t: number; hit: Map<number, Set<Actor>>; swung: Set<number>; clanged: Set<number>; target: Actor | null; pt: number }
+export interface Running { def: AttackDef; t: number; hit: Map<number, Set<Actor>>; swung: Set<number>; clanged: Set<number>; target: Actor | null; pt: number; leap?: number }
 
 /** Anything with a skeleton. Position is only ever changed by root motion, attack travel, knockback or locomotion, all through the capsule. */
 export abstract class Actor {
@@ -19,7 +19,7 @@ export abstract class Actor {
   maxHp: number; hp: number; maxPoise: number; poise: number; protected poiseT = 0; alive = true; anim: Animator; model: CharacterModel; root = new Group(); weapon: Object3D | null = null;
   hurt: Hurtbox[] = []; private hurtDefs: HurtDef[]; hittable = true; lockable = true; /** ignored by body separation */ ghost = false; state = 'move'; stateT = 0; atk: Running | null = null; sweeper: Sweeper; trackBones: string[] = [];
   /** seconds of remaining freeze after contact */ hitstop = 0; /** 0..1 local time scale */ timeScale = 1;
-  protected want = new Vector3(); protected yVel = 0; grounded = true; private airT = 0; protected push = new Vector3(); protected col: Collider; protected half: number; protected dropped: { body: Body; node: Object3D; t: number } | null = null; gripKeep = 1; surface = 'stone'; lastHitBy: Actor | null = null; frozen = false; volScale = 1;
+  protected want = new Vector3(); protected yVel = 0; grounded = true; private airT = 0; protected push = new Vector3(); protected col: Collider; protected half: number; protected dropped: { body: Body; node: Object3D; t: number } | null = null; gripKeep = 1; /** second phase */ rage = false; surface = 'stone'; lastHitBy: Actor | null = null; frozen = false; volScale = 1;
   constructor(public game: Game, lib: ClipLibrary, o: ActorOpts) {
     this.name = o.name; this.team = o.team; this.scale = o.scale ?? 1; this.radius = o.radius ?? 0.34; this.height = o.height ?? 1.8 * this.scale; this.mass = o.mass ?? 1; this.maxHp = this.hp = o.hp; this.maxPoise = this.poise = o.poise; this.model = o.model; this.volScale = this.scale;
     this.anim = new Animator(lib, o.model.tweak); this.anim.rig.bindBones(o.model.bones); this.root.add(o.model.root); this.root.scale.setScalar(this.scale); game.scene.add(this.root); this.hurtDefs = o.hurt ?? HUMAN_HURT; this.hurt = this.hurtDefs.map(h => ({ limb: h.limb, a: new Vector3(), b: new Vector3(), r: h.r * this.scale, mul: h.mul ?? 1, surface: h.surface }));
@@ -45,13 +45,16 @@ export abstract class Actor {
 
   // ---- attacks
   startAttack(def: AttackDef, target: Actor | null, blend?: number) {
-    this.atk = { def, t: 0, pt: 0, hit: new Map(), swung: new Set(), clanged: new Set(), target }; this.anim.play(def.spec, blend); this.anim.endOverlay(0.12); this.setState('attack');
-    const lead = def.active[0]?.t0 ?? 0; this.game.bus.emit('tell', { who: this, attack: def.id, lead });
+    this.atk = { def, t: 0, pt: 0, hit: new Map(), swung: new Set(), clanged: new Set(), target }; this.anim.offOverride = def.off ?? null; this.anim.play(def.spec, blend); this.anim.endOverlay(0.12); this.setState('attack');
+    const lead = def.active[0]?.t0 ?? def.fx?.[0]?.t ?? 0; this.game.bus.emit('tell', { who: this, attack: def.id, lead });
   }
   protected curveAt(k: readonly [number, number][] | undefined, t: number) { if (!k?.length) return 0; if (t <= k[0][0]) return k[0][1]; for (let i = 1; i < k.length; i++) if (t <= k[i][0]) { const [a, b] = [k[i - 1], k[i]]; return a[1] + ((b[1] - a[1]) * (t - a[0])) / Math.max(1e-5, b[0] - a[0]); } return k[k.length - 1][1]; }
   protected tickAttack(dt: number, move: Vector3) {
-    const r = this.atk!; const d = r.def; r.pt = r.t; r.t = this.anim.act ? this.anim.act.t : r.t + dt; const t = r.t;
-    for (const [a, b, dist] of d.move ?? []) { const s = (x: number) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }; const k = (s(t) - s(r.pt)) * dist * this.scale; if (k) move.addScaledVector(this.forward, k); }
+    const r = this.atk!; const d = r.def; r.pt = r.t; r.t = this.anim.act ? this.anim.act.t : r.t + dt; const t = r.t; let travel = 0;
+    for (const [a, b, dist] of d.move ?? []) { const s = (x: number) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }; const k = (s(t) - s(r.pt)) * dist * this.scale; if (k) travel += k; }
+    if (d.leap) { const [a, b, max, gap] = d.leap; if (r.leap === undefined && t >= a) r.leap = r.target ? clamp(Math.hypot(r.target.pos.x - this.pos.x, r.target.pos.z - this.pos.z) - gap, 0, max) : max * 0.5; if (r.leap !== undefined) { const s = (x: number) => clamp((x - a) / (b - a), 0, 1); travel += (s(t) - s(r.pt)) * r.leap; } }
+    for (const f of d.fx ?? []) if (r.pt < f.t && t >= f.t && (!f.only2 || this.rage)) this.game.hazards.fire(this, d, f);
+    if (travel > 0) { const f = this.forward; for (const o of this.team === 'player' ? this.game.foes : [this.game.player as Actor]) { if (!o.alive || o.ghost) continue; const dx = o.pos.x - this.pos.x, dz = o.pos.z - this.pos.z, along = dx * f.x + dz * f.z, side = Math.abs(dx * f.z - dz * f.x), reach = this.radius + o.radius; if (along > 0 && side < reach + 0.1) travel = Math.min(travel, Math.max(0, along - Math.sqrt(Math.max(0, reach * reach - side * side)) - (d.stop ?? 0.12) * this.scale)); } } if (travel) move.addScaledVector(this.forward, travel);
     if (r.target?.alive) for (const [until, rate] of d.track ?? []) if (t <= until) { const to = yawOf(r.target.pos.x - this.pos.x, r.target.pos.z - this.pos.z); this.yaw = turnToward(this.yaw, to, rate * dt); break; }
     let off = 1; for (const [a, b] of d.offFree ?? []) if (t >= a - 0.08 && t <= b) off = 0; this.anim.offIKTarget = this.anim.grip?.off !== undefined ? off : 0; this.anim.offSlide = d.offSlide ? this.curveAt(d.offSlide, t) : damp(this.anim.offSlide, 0, 12, dt);
   }
@@ -100,12 +103,12 @@ export abstract class Actor {
     const mv = new Vector3(); if (a.act) { const [rx, rz] = a.rmOut; mv.set((rx * c + rz * s) * this.scale, 0, (-rx * s + rz * c) * this.scale); if (this.actMoves) mv.addScaledVector(this.want, dt); } else mv.set(wx * dt, 0, wz * dt);
     if (this.atk) this.tickAttack(dt, mv);
     this.push.multiplyScalar(Math.exp(-9 * dt)); mv.addScaledVector(this.push, dt);
-    this.moveBy(mv, dt); if (dt > 0) a.gripRW = damp(a.gripRW, this.gripKeep, 14, dt);
+    if (!this.atk) { a.offOverride = null; a.offSlide = damp(a.offSlide, 0, 12, dt); } this.moveBy(mv, dt); if (dt > 0) a.gripRW = damp(a.gripRW, this.gripKeep, 14, dt);
     a.finish(dt, this.pos, this.yaw, this.scale, this.vel, this.game.phys.ground, !this.grounded && this.airT > 0.12); this.sync(rawDt);
   }
   /** true while an action clip should still accept locomotion velocity */ protected actMoves = false;
   moveBy(mv: Vector3, dt: number) {
-    if (dt <= 0) return; const ox = this.pos.x, oy = this.pos.y, oz = this.pos.z; this.yVel = this.grounded ? -2 : Math.max(-30, this.yVel - 20 * dt); mv.y = this.yVel * dt; this.grounded = this.game.phys.move(this.col, this.pos, this.half, mv); this.airT = this.grounded ? 0 : this.airT + dt; if (this.grounded && this.yVel < -8) this.landed(-this.yVel);
+    if (dt <= 0) return; const ox = this.pos.x, oy = this.pos.y, oz = this.pos.z; /* zero, not a small push down: Rapier's controller drops horizontal movement on some frames otherwise; snap-to-ground holds the contact */ this.yVel = this.grounded ? 0 : Math.max(-30, this.yVel - 20 * dt); mv.y = this.yVel * dt; this.grounded = this.game.phys.move(this.col, this.pos, this.half, mv); this.airT = this.grounded ? 0 : this.airT + dt; if (this.grounded && this.yVel < -8) this.landed(-this.yVel);
     this.vel.set((this.pos.x - ox) / dt, (this.pos.y - oy) / dt, (this.pos.z - oz) / dt); const g = G; if (this.game.phys.ground(this.pos.x, this.pos.y + 0.5, this.pos.z, g, 1.2)) this.surface = this.game.phys.lastSurface;
   }
   protected landed(_speed: number) {}

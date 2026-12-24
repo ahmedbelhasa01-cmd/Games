@@ -11,15 +11,15 @@ export interface FoeAttack { def: AttackDef; /** distance band from the player's
 export interface FoeDef {
   id: string; name: string; model: string; hp: number; poise: number; scale: number; radius: number; mass: number; obols: number; loco: LocoSet; walk: number; run: number; turn: number;
   weapon?: { model: string; grip: GripSpec; blade: HitVolume[] }; attacks: FoeAttack[]; sight: number; hear: number; leash: number; /** preferred spacing while waiting for a turn */ orbit: number; rest: [number, number];
-  sleep?: string; wake?: ActionSpec; alert?: ActionSpec; deaths: ActionSpec[]; hurtLight: ActionSpec; hurtHeavy: ActionSpec; hurt?: HurtDef[]; track?: string[]; /** cannot be staggered by light hits */ stout?: boolean;
+  sleep?: ActionSpec; wake?: ActionSpec; alert?: ActionSpec; deaths: ActionSpec[]; hurtLight: ActionSpec; hurtHeavy: ActionSpec; hurt?: HurtDef[]; track?: string[]; /** cannot be staggered by light hits */ stout?: boolean;
 }
 export class Foe extends Actor {
   home = new Vector3(); homeYaw = 0; private cds = new Map<string, number>(); private rest = 0; private side = 1; private sideT = 0; private seenT = -99; engaged = false; group = ''; private deadT = 0; gone = false; private pick: FoeAttack | null = null; private pickT = 0; private hurtDur = 0.4; onWake?: () => void;
   constructor(game: Game, lib: ClipLibrary, o: ActorOpts, public def: FoeDef) { super(game, lib, { ...o, hurt: def.hurt }); this.anim.setLoco(def.loco); if (def.weapon) { this.anim.grip = def.weapon.grip; this.anim.offIKTarget = def.weapon.grip.off !== undefined ? 1 : 0; } this.trackBones = def.track ?? []; }
   override get weaponId() { return this.def.id; }
   override weaponVolumes() { return this.def.weapon?.blade ?? []; }
-  spawn(p: Vector3, yaw: number) { this.home.copy(p); this.homeYaw = yaw; this.teleport(p, yaw); if (this.def.sleep) { this.setState('sleep'); this.anim.play({ clip: this.def.sleep }, 0.001); this.anim.feet.steppable = false; } else this.setState('idle'); }
-  wake(silent = false) { if (this.engaged || !this.alive) return; this.engaged = true; this.seenT = this.game.time; this.lockable = true; this.anim.feet.steppable = true; if (this.state === 'sleep' && this.def.wake) { this.anim.play(this.def.wake); this.setState('wake'); } else if (this.def.alert && !silent) { this.anim.play(this.def.alert); this.setState('wake'); } else { this.anim.stop(0.25); this.setState('fight'); } this.game.bus.emit('alert', { who: this }); this.onWake?.(); for (const f of this.game.foes) if (f instanceof Foe && f !== this && f.group && f.group === this.group && !f.engaged) this.game.after(0.25 + this.game.rng.next() * 0.7, () => f.wake(this.game.rng.next() < 0.5)); }
+  spawn(p: Vector3, yaw: number) { this.home.copy(p); this.homeYaw = yaw; this.teleport(p, yaw); if (this.def.sleep) { this.setState('sleep'); this.anim.play(this.def.sleep, 0.001); this.anim.footIK = false; this.hittable = false; this.ghost = true; } else this.setState('idle'); }
+  wake(silent = false) { if (this.engaged || !this.alive) return; this.engaged = true; this.seenT = this.game.time; this.lockable = true; this.anim.feet.steppable = true; if (this.state === 'sleep' && this.def.wake) { this.anim.play(this.def.wake); this.setState('wake'); this.hittable = true; this.ghost = false; } else if (this.def.alert && !silent) { this.anim.play(this.def.alert); this.setState('wake'); } else { this.anim.stop(0.25); this.setState('fight'); } this.game.bus.emit('alert', { who: this }); this.onWake?.(); for (const f of this.game.foes) if (f instanceof Foe && f !== this && f.group && f.group === this.group && !f.engaged) this.game.after(0.25 + this.game.rng.next() * 0.7, () => f.wake(this.game.rng.next() < 0.5)); }
   private sees() { const p = this.game.player; if (!p.alive || p.state === 'cine') return false; const d = distXZ(p.pos, this.pos); if (d > this.def.sight || Math.abs(p.pos.y - this.pos.y) > 4) return false; const a = Math.abs(angleDiff(this.yaw, yawOf(p.pos.x - this.pos.x, p.pos.z - this.pos.z))); if (d > this.def.hear && a > 1.25) return false; return this.game.phys.los(this.bonePos('head'), p.bonePos('spine_03')); }
   private steer(to: Vector3, speed: number, dt: number, face?: number) {
     const dx = to.x - this.pos.x, dz = to.z - this.pos.z, d = Math.hypot(dx, dz) || 1; let vx = (dx / d) * speed, vz = (dz / d) * speed;
@@ -36,7 +36,7 @@ export class Foe extends Actor {
     if (this.state === 'move') this.setState('fight');
     switch (this.state) {
       case 'sleep': case 'idle': this.want.set(0, 0, 0); this.lockable = this.state !== 'sleep'; if (this.sees()) this.wake(); break;
-      case 'wake': this.want.set(0, 0, 0); this.yaw = turnToward(this.yaw, toP, 2.4 * dt); if (done) { A.stop(0.25); this.setState('fight'); this.rest = 0.1; } break;
+      case 'wake': this.want.set(0, 0, 0); this.yaw = turnToward(this.yaw, toP, 2.4 * dt); if (done) { A.footIK = true; A.stop(0.3); this.setState('fight'); this.rest = 0.1; } break;
       case 'fight': {
         if (!p.alive || g.time - this.seenT > 7 || distXZ(this.pos, this.home) > this.def.leash) { this.setState('return'); break; }
         this.look(p); this.sideT -= dt; if (this.sideT <= 0) { this.side = g.rng.sign(); this.sideT = g.rng.range(1.2, 2.8); }
@@ -65,6 +65,6 @@ export class Foe extends Actor {
     if (!this.alive) return; this.hp -= h.dmg; const wasAsleep = this.state === 'sleep' || this.state === 'idle'; this.engaged = true; this.seenT = this.game.time; this.lockable = true; this.anim.feet.steppable = true; if (wasAsleep) { this.engaged = false; this.wake(true); }
     if (this.hp <= 0) { h.killed = true; this.react(h, 'heavy'); this.game.releaseToken(this); this.die(h.attacker); this.anim.lookYaw = 0; const D = this.def.deaths; this.anim.play(D[this.game.rng.int(D.length)]); this.anim.feet.steppable = false; this.game.after(0.35, () => this.dropWeapon()); return; }
     const at = this.atk; const hyper = at?.def.hyper && at.t >= at.def.hyper[0] && at.t <= at.def.hyper[1]; this.poise -= h.attack.poise * (h.heavy ? 1.15 : 1); this.poiseT = 2.5; const from = this.react(h, h.heavy ? 'heavy' : 'light');
-    const broke = this.poise <= 0; if (hyper && !broke) return; if (this.def.stout && !broke && !h.heavy) return; if (broke) this.poise = this.maxPoise; const hv = broke || h.heavy; const spec = hv ? this.def.hurtHeavy : this.def.hurtLight; this.atk = null; this.game.releaseToken(this); this.anim.play(spec); void from; this.hurtDur = hv ? 0.95 : 0.5; this.setState('hurt');
+    const broke = this.poise <= 0; if (hyper && !broke) return; if (this.def.stout && !broke && !h.heavy) return; if (broke) this.poise = this.maxPoise; const hv = broke || h.heavy; const spec = hv ? this.def.hurtHeavy : this.def.hurtLight; this.atk = null; this.game.releaseToken(this); this.anim.footIK = true; this.anim.play(spec); void from; this.hurtDur = hv ? 0.95 : 0.5; this.setState('hurt');
   }
 }

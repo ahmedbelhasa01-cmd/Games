@@ -29,6 +29,12 @@ const cv = document.createElement('canvas'); const cx = cv.getContext('2d', { wi
       const v = p ? tip.clone().sub(p).divideScalar(dt) : new THREE.Vector3(); const sp = v.length(); const e = sp > 1 ? v.clone().normalize().addScaledVector(up, -v.clone().normalize().dot(up)).normalize().dot(ed) : 0; rows.push(`${(i * dt).toFixed(2)} sp${sp.toFixed(1)} az${Math.round((Math.atan2(tip.x, tip.z) * 180) / Math.PI)} y${tip.y.toFixed(2)} r${Math.hypot(tip.x, tip.z).toFixed(2)} e${e.toFixed(2)} v(${v.x.toFixed(0)},${v.y.toFixed(0)},${v.z.toFixed(0)}) ${an.con[0].toFixed(0)}${an.con[1].toFixed(0)} rm${c.rm[Math.min(c.n - 1, i) * 2 + 1].toFixed(2)}`); p = tip; }
     return rows;
   },
+  /** where the animated left hand sits relative to the weapon axis: [t, along Y, distance from axis] */
+  hands(clip: string, step = 0.1) {
+    const an = new Animator(lib); an.setLoco(LOCO); an.footIK = false; an.grip = { pos: [0, 0, 0], rot: [0, 0, 0] }; const c = lib.get(clip); an.play({ clip }, 0.0001); const out: string[] = []; const n = Math.round(c.dur * 30), k = Math.max(1, Math.round(step * 30));
+    for (let i = 0; i <= n; i++) { an.update(i ? 1 / 30 : 1e-5, { x: 0, z: 0 }); an.solveWeapon(1 / 30); if (i % k) continue; const h = an.rig.i('hand_l'); const L = an.sockL.pos.clone().applyQuaternion(an.rig.rot(h)).add(an.rig.pos(h)); const d = L.sub(an.weaponPos).applyQuaternion(an.weaponQuat.clone().invert()); out.push(`${(i / 30).toFixed(1)}:${d.y.toFixed(2)}/${Math.hypot(d.x, d.z).toFixed(2)}`); }
+    return out.join(' ');
+  },
   sheet(o: Opt) {
     const an = new Animator(lib); an.setLoco({ ...LOCO, ...o.loco }); an.rig.bindBones(bones); an.grip = o.grip ?? { pos: [0, 0, 0], rot: [0, 0, 0], off: undefined }; an.offIKTarget = o.grip?.off !== undefined ? 1 : 0;
     const sw = sword(o.len ?? 0.85, 0.05, o.hl ?? 0.2); if (!o.noW) scene.add(sw);

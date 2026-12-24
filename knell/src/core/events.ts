@@ -20,6 +20,14 @@ export interface GameEvents {
   /** first frame of an attack's wind-up */
   tell: { who: Actor; attack: string; lead: number };
   impact: { who: Actor; pos: Vector3; radius: number; kind: 'slam' | 'toll' | 'fire' | 'stomp' | 'ember' };
+  /** expanding ground ring: front travels at `speed`, hits what stands on the ground inside its `width` */
+  wave: { who: Actor; pos: Vector3; speed: number; maxR: number; width: number; r0: number; fire: boolean };
+  /** something will land at pos after `delay` seconds; the decal must show the exact radius */
+  fall: { pos: Vector3; delay: number; radius: number };
+  /** burning ground */
+  burn: { pos: Vector3; radius: number; life: number };
+  /** the boss's bell sounds */
+  toll: { who: Actor; pos: Vector3; strength: number };
   bossStart: { boss: Actor }; bossPhase: { boss: Actor; phase: number }; bossEnd: { boss: Actor };
   checkpoint: { id: string; first: boolean }; rest: { id: string; phase: 'in' | 'out' };
   pickup: { id: string; name: string; pos: Vector3 };

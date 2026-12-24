@@ -10,15 +10,16 @@ import type { Physics } from '../world/physics';
 import type { AttackDef, HitInfo } from '../combat/types';
 import type { Hurtbox } from '../combat/hit';
 import { CameraRig } from './camera';
+import { Hazards } from './hazards';
 
 /** Anything that ticks with the game: VFX, audio, UI, world dressing. */
 export interface System { update(dt: number, rawDt: number): void; dispose?(): void }
 export interface Interactable { id: string; pos: Vector3; radius: number; prompt: string; enabled: () => boolean; use: () => void }
 
 export class Game {
-  scene = new Scene(); bus = new Bus(); rng = new Rng(7); time = 0; player!: Player; foes: Actor[] = []; cam: CameraRig; systems: System[] = []; interactables: Interactable[] = []; trail: Vector3[] = []; paused = false; /** global slow motion, used by the boss kill */ slow = 1; frame = 0; nearest: Interactable | null = null;
+  scene = new Scene(); bus = new Bus(); rng = new Rng(7); time = 0; player!: Player; foes: Actor[] = []; hazards: Hazards; cam: CameraRig; systems: System[] = []; interactables: Interactable[] = []; trail: Vector3[] = []; paused = false; /** global slow motion, used by the boss kill */ slow = 1; frame = 0; nearest: Interactable | null = null;
   private timers: { t: number; f: () => void }[] = []; private tokens = new Map<Actor, number>(); maxTokens = 1;
-  constructor(public phys: Physics, public lib: ClipLibrary, public input: Input) { this.cam = new CameraRig(this); }
+  constructor(public phys: Physics, public lib: ClipLibrary, public input: Input) { this.cam = new CameraRig(this); this.hazards = new Hazards(this); }
   after(t: number, f: () => void) { this.timers.push({ t: this.time + t, f }); }
   clearTimers() { this.timers.length = 0; }
   // ---- turn taking: only so many foes may commit to an attack at once
@@ -39,7 +40,7 @@ export class Game {
     if (this.player.control) { if (this.input.take('lock', 0.3)) this.cam.toggleLock(); if (this.input.take('switchL', 0.1)) this.cam.switchLock(-1); if (this.input.take('switchR', 0.1)) this.cam.switchLock(1); }
     const all = [this.player, ...this.foes]; for (const a of all) a.update(dt); this.separate(all); this.phys.step(dt);
     for (const a of all) { a.sweeper.time = this.time; a.resolveHits(a.team === 'player' ? this.foes : [this.player]); }
-    const p = this.player.pos; const last = this.trail[this.trail.length - 1]; if (!last || distXZ(last, p) > 1) { this.trail.push(p.clone()); if (this.trail.length > 48) this.trail.shift(); }
+    this.hazards.update(dt); const p = this.player.pos; const last = this.trail[this.trail.length - 1]; if (!last || distXZ(last, p) > 1) { this.trail.push(p.clone()); if (this.trail.length > 48) this.trail.shift(); }
     for (let i = this.foes.length - 1; i >= 0; i--) { const f = this.foes[i]; if (f instanceof Foe && f.gone) { f.dispose(); this.foes.splice(i, 1); } }
     this.findInteractable(); this.cam.update(dt); for (const s of this.systems) s.update(dt, raw);
   }
