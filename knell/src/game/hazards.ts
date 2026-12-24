@@ -16,7 +16,7 @@ export class Hazards {
   fire(who: Actor, def: AttackDef, f: AttackFx) {
     const g = this.game, pos = this.origin(who, f.at); g.bus.emit('impact', { who, pos, radius: f.r, kind: f.kind }); g.bus.emit('shake', { amount: f.shake ?? 0.5, pos });
     if (f.burst) { const p = g.player; if (distXZ(p.pos, pos) < f.burst.r + p.radius * 0.6 && p.pos.y - pos.y < this.lift) this.hurt(who, mk(def.id, f.burst.dmg, 'shock', f.burst.react ?? 'down'), pos); }
-    if (f.wave) this.wave(who, pos, f.wave, def.id, f.burst ? f.burst.r + f.wave.width / 2 : 0.8); // the ring starts where the burst ends: one roll answers one thing
+    if (f.wave) this.wave(who, pos, f.wave, def.id, f.burst ? f.burst.r + f.wave.width / 2 : f.r); // the ring starts where the burst ends: one roll answers one thing
     if (f.burn) this.burn(who, pos, f.burn.r, f.burn.life);
   }
   wave(who: Actor, pos: Vector3, w: NonNullable<AttackFx['wave']>, id = 'wave', r0 = 0.8) { this.waves.push({ who, def: mk(id, w.dmg, w.fire ? 'fire' : 'shock', 'down'), pos: pos.clone(), r: r0, speed: w.speed, maxR: w.maxR, width: w.width, done: false }); this.game.bus.emit('wave', { who, pos: pos.clone(), speed: w.speed, maxR: w.maxR, width: w.width, r0, fire: !!w.fire }); }

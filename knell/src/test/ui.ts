@@ -49,7 +49,7 @@ let bossHp = 1; const states: Record<string, () => void> = {
   promptsubs: () => { states.prompt(); states.subs(); },
 };
 const key = (code: string, n = 1) => { for (let i = 0; i < n; i++) dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true })); };
-const set = (s: string) => { ui.loading(1, true); states[s]?.(); render(); }; void bossHp;
+if (q.has('pad')) Object.defineProperty(input, 'device', { value: 'pad', writable: true }); const set = (s: string) => { ui.loading(1, true); states[s]?.(); render(); }; void bossHp;
 (window as any).UI = { ui, game, set, step, calls, key, spawn, hurt, states: Object.keys(states), render, settings: (await import('../core/settings')).settings, controls: (await import('../ui/text')).CONTROLS };
 input.script = q.has('play') ? null : {}; step(1); if (q.get('state')) set(q.get('state')!); else if (!q.has('play')) ui.loading(1, true);
 if (q.has('play')) { ui.loading(1, true); game.paused = true; ui.title(true); input.onUnlock = () => { if (!ui.menuOpen) { game.paused = true; ui.pause(true); } }; let last = performance.now(); const loop = (t: number) => { const dt = Math.min(0.05, (t - last) / 1000); last = t; game.update(dt); if (!ui.menuOpen && input.take('pause')) { game.paused = true; ui.pause(true); } render(); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
