@@ -1,0 +1,15 @@
+// The whole game on the scripted, fixed-step test API: used by bots, area shots and contact sheets.
+// ?stub=1 grey stand-ins, ?live=1 runs in real time
+import * as THREE from 'three';
+import { boot, run, type Parts } from '../boot';
+import { HitDebug } from '../combat/debug';
+import { createUi } from '../ui/ui';
+import { buildWorld } from '../world/level';
+import { TestApi } from './api';
+import { stubAudio, stubPipeline, stubWardrobe } from './stubs';
+const q = new URLSearchParams(location.search); const canvas = document.querySelector('canvas')!;
+let W: Awaited<ReturnType<typeof stubWardrobe>>; const stub: Parts = { pipeline: stubPipeline, world: async (g, p, on) => { const w = await buildWorld(g, null, on); const f = w.fogGate.set; w.fogGate.set = s => { try { f(s); } catch { /* blockout has no fog mesh */ } }; void p; return w; }, wardrobe: async lib => (W = await stubWardrobe(lib)), boss: async lib => { W ??= await stubWardrobe(lib); return { create: () => W.boss(), clapper: () => W.weapon('clapper') }; }, audio: stubAudio, ui: createUi };
+const parts = q.has('stub') ? stub : (await import('../parts')).parts; const k = await boot(canvas, document.body, parts);
+const dbg = new HitDebug(k.game); k.game.systems.push(dbg); const render = () => { dbg.update(); k.pipe.render(1 / 60, k.game.time); };
+const api = new TestApi(k.game, (k.pipe as any).renderer, render, { spawn: () => { throw new Error('use the yard'); }, dbg }); Object.assign(api, { flow: k.flow, k, THREE }); (window as any).T = api; k.game.input.script = null;
+if (q.has('live')) run(k); else k.game.input.script = {}; document.title = 'ready';

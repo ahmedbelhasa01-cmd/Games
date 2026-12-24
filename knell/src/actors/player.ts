@@ -68,11 +68,15 @@ export class Player extends Actor {
       case 'roll': case 'back': { const R = this.rolling; if (t >= R.cancel && this.poll()) return; if ((t >= R.exit && (wl > 0.3 || st === 'back')) || t >= A.act!.dur - 1e-4) { A.stop(0.2); this.setState('move'); if (wl > 0.3) this.locomote(dt, w, inp.is('sprint') ? 6 : 4.2, true); } break; }
       case 'hurt': { if (this.stateT > this.hurtDur) { A.stop(0.2); this.setState('move'); } else if (this.stateT > this.hurtDur * 0.72 && this.poll()) return; break; }
       case 'down': { const c = A.act?.spec.clip; if (c === 'hit_kb' && t >= A.act!.dur - 1e-4 && this.stateT > 1.0) A.play({ clip: 'lay_idle', warp: [[0, 0.08], [0.35, 0.45], [0.75, 0.95], [1.1, 1.5]], rm: 0.0, blendIn: 0.16 }); else if (c === 'lay_idle') { if (t > 0.62) { this.hittable = true; } if (t > 0.7 && this.poll()) return; if (t >= A.act!.dur - 1e-4 || (t > 0.92 && wl > 0.3)) { A.stop(0.22); this.setState('move'); } } break; }
+      case 'cine': { const c = this.cine; if (!c) { this.want.set(0, 0, 0); break; } const dx = c.to.x - this.pos.x, dz = c.to.z - this.pos.z, l = Math.hypot(dx, dz); if (l < 0.06) { this.want.set(0, 0, 0); this.cine = null; this.noclip = false; break; } const v = Math.min(c.speed, l * 3.2); this.want.x = damp(this.want.x, (dx / l) * v, 6, dt); this.want.z = damp(this.want.z, (dz / l) * v, 6, dt); this.yaw = turnToward(this.yaw, yawOf(dx, dz), 4 * dt); break; }
       default: this.want.set(0, 0, 0);
     }
-    if (this.state !== 'move' && this.state !== 'drink' && this.state !== 'swap') { this.sprinting = false; this.want.multiplyScalar(0); }
+    if (this.state !== 'cine' && this.state !== 'move' && this.state !== 'drink' && this.state !== 'swap') { this.sprinting = false; this.want.multiplyScalar(0); }
     this.updateGuard(dt); this.lookAt();
   }
+  private cine: { to: Vector3; speed: number } | null = null;
+  /** scripted walk in the 'cine' state */
+  walkTo(to: Vector3, seconds: number) { this.cine = { to: to.clone(), speed: (distXZ(to, this.pos) / seconds) * 1.12 }; this.noclip = true; }
   hurtDur = 0.4;
   private locomote(dt: number, w: Vector3, speed: number, snap = false) {
     const wl = w.length(); const lock = this.lock; let face = this.yaw;
@@ -94,5 +98,5 @@ export class Player extends Actor {
   private fall(h: HitInfo) { this.die(h.attacker); this.anim.play(h.attack.react === 'down' ? { clip: 'death_b', warp: [[0, 0.14], [1.2, 1.3], [1.8, 2]], blendIn: 0.1 } : { clip: 'death_a', warp: [[0, 0.12], [0.3, 0.45], [0.7, 1.75], [1.25, 2.6], [1.7, 3.1], [2.05, 3.6], [2.8, 4.5]], blendIn: 0.1 }); this.anim.feet.steppable = false; this.game.after(h.attack.react === 'down' ? 0.35 : 1.0, () => this.dropWeapon(0.6)); }
   /** fall damage, drowning: death without an attacker */
   kill() { if (!this.alive) return; this.die(null); this.anim.play({ clip: 'death_b', warp: [[0, 0.14], [1.2, 1.3], [1.8, 2]], blendIn: 0.12 }); this.game.after(0.4, () => this.dropWeapon(0.6)); }
-  revive(p: Vector3, yaw: number) { this.alive = true; this.hittable = true; this.hp = this.maxHp; this.stamina = this.maxStamina; this.flasks = this.maxFlasks; this.recoverWeapon(this.weaponDef.grip); this.anim.act = null; this.anim.ov = null; this.anim.inert.reset(); this.anim.feet.steppable = true; this.setState('move'); this.lock = null; this.teleport(p, yaw); }
+  revive(p: Vector3, yaw: number) { this.cine = null; this.noclip = false; this.alive = true; this.hittable = true; this.hp = this.maxHp; this.stamina = this.maxStamina; this.flasks = this.maxFlasks; this.recoverWeapon(this.weaponDef.grip); this.anim.act = null; this.anim.ov = null; this.anim.inert.reset(); this.anim.feet.steppable = true; this.setState('move'); this.lock = null; this.teleport(p, yaw); }
 }
