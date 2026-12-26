@@ -28,3 +28,22 @@ The world is almost monochrome (slate, bone, verdigris, tarred wood); ember-verm
 - **KayKit** Adventurers / Skeletons / Dungeon Remastered: cloned and checked (CC0). Characters rejected: chibi proportions and a different 41-joint rig. Mixing them in would break the style rule.
 - Recorded audio: VSCO 2 Community Edition (CC0 orchestral samples).
 - Voice: VOICEVOX Engine 0.26.2 running locally.
+- Extra recordings (Versilian Community Sample Library, Simone Piervergili, supercontinent, Karoryfer instruments, Kajahdus impulse responses, Still North Media weapon sample): public GitHub repositories, each with its own CC0 file, listed in CREDITS.md.
+
+## Combat
+
+- **The third weapon is a pike**: the sword owns tempo and the greatsword owns arcs and poise, so the pike owns distance. Its thrusts are derived from staff and mining clips, turned so that the point lands dead ahead.
+- Weapons are swept as capsules between sub-frame positions, only in active frames, against per-limb hurtboxes. One hit per target per swing.
+- Attacks close the gap to a target but stop at its surface; without that, running and heavy attacks passed through a target at close range and missed.
+- Horizontal boss swings are pulled down by IK so that a 4.6 m boss hits a 1.8 m player with the visible weapon, not with an invisible volume below it.
+- **One roll answers one thing.** Shock rings start at the edge of the burst that causes them, and the fire slam's ring comes half a second after the slam. Before that, blast and ring overlapped at 4 to 5 m and no single roll was safe.
+- Ormund's kick became a stomp: a shin at his size passes over a man's head, so the visible kick could never have hit.
+- Boss health was cut from 1500 to 1280 after the 250 ms bot needed about 200 s of perfect play.
+- Ormund can be locked on from 40 m (others 22 m): he waits 27 m from the fog gate, and a player walking in could not lock on.
+- Camera 4.55 m back; 6.5 m and wider on Ormund, so that the raised clapper, which is the tell, stays in frame.
+- Foes near the Long Stair face away from it. The walk back to the boss is about 20 s and nobody has to be fought on it.
+
+## Flow
+
+- Dying to the boss skips the intro on the next attempt; the fog is walked through again, the fight starts at once. The death screen can be cut short after 1.9 s.
+- The opening ends on the exact frame the player starts from: the get-up clip's root motion is played backwards into the lying position instead of teleporting afterwards.

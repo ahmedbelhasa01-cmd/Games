@@ -8,7 +8,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "playwright test --trace off",
+    "bots": "playwright test --trace off --config bots.config.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
