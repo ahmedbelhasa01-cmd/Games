@@ -6,6 +6,8 @@
 //
 //   const c = new Cloth(rig, spec, bones);      // bones[i] belongs to point i (row * cols + col); parent = the model root
 //   each frame, after the skeleton is posed:    c.update(dt, pos, yaw, scale)
+//   or, for everything one character wears:     new ClothSet(cloths).update(dt, actor)    level of detail included
+//   Cloth.enabled = false                       no cloth at all (headless bots); garments then stay where the bind pose left them, rigid with the root
 //   c.reset()                                   after a teleport that must not swing (large jumps are detected anyway)
 //
 // A grid is `rows` x `cols`, row 0 is the attached edge. cols = 1 makes a chain, rope or strap. loop = true closes the columns into a tube (skirts).
@@ -13,8 +15,10 @@
 //   reach = metres it may stray from that target (0 = pinned), back = metres it may sink behind it (against the outward normal; keeps capes behind the body),
 //   drive = how strongly it is pulled home (1/s).
 // Simulated in world space with a fixed subdivision of dt and no random numbers: same input, same cloth.
+// Cost: about a microsecond per point and step. Nothing in gameplay may read cloth: level of detail follows the camera.
 import { Bone, Quaternion, Vector3 } from 'three';
 import type { Rig } from '../anim/rig';
+import type { Actor } from './actor';
 
 export type V3 = [number, number, number];
 /** Tapered capsule between two bones. oa / ob: offsets from the bone origins, given in model axes of the bind pose. */
@@ -42,114 +46,158 @@ export const BODY_CAPS: CapsuleSpec[] = [
 /** Shared air. Systems may change it; x/z in m/s. Gusts are a fixed function of the cloth's own clock. */
 export const wind = { x: -0.25, z: -0.9, gust: 0.8 };
 
-const v = new Vector3(), q = new Quaternion(), qa = new Quaternion(), qb = new Quaternion();
-const clampN = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x);
+const v = new Vector3(), qa = new Quaternion(), qb = new Quaternion(), qc = new Quaternion(), DOWN = new Vector3(0, -1, 0);
+const D64 = (k: number) => new Float64Array(k); const LEAN = 0.05; // metres around a capsule within which points are tested during a step
 
 export class Cloth {
-  n: number; /** world positions */ x: Float32Array; private vel: Float32Array; private p: Float32Array; /** skinned targets, world, previous / current frame */ private t0: Float32Array; private t1: Float32Array; private nrm: Float32Array; private tn: Float32Array;
-  private off: Float32Array; private noff: Float32Array; private bi: Int16Array; private bw: Float32Array; private inv: Float32Array; private lens: Float32Array; private con: Int16Array; private cK: Float32Array; private teth: Float32Array; private tethI: Int16Array;
-  /** inverse rest frames */ private restI: Quaternion[] = []; private cq: { a: number; b: number; oa: Vector3; ob: Vector3; r: number; r2: number }[] = []; private c0: Float32Array; private c1: Float32Array;
-  private lp = new Vector3(1e9, 0, 0); private lyaw = 0; private scale = 1; private time = 0; private drv: Float32Array; private dirty = true;
+  static enabled = true;
+  n: number; /** world positions */ x: Float64Array; private vel: Float64Array; private p: Float64Array; /** skinned targets, world, previous / current step */ private t0: Float64Array; private t1: Float64Array; /** normals: cloth (model space), target (world) */ private nrm: Float64Array; private tn: Float64Array;
+  // skinning of the targets: per influence a bone slot and the offset already multiplied by its weight
+  private used: Int16Array; private bm: Float64Array; private is: Int32Array; private ib: Int16Array; private io: Float64Array; private inn: Float64Array;
+  private free: Int16Array; private inv: Float64Array; private drv: Float64Array; private back: Float64Array | null; private reach: Float64Array; private teth: Float64Array; private tethI: Int16Array;
+  private ci: Int16Array; private cj: Int16Array; private len2: Float64Array; private L2: Float64Array; private wa: Float64Array; private wb: Float64Array;
+  private cap: { a: number; b: number; r: number; r2: number }[] = []; private co: Float64Array; private c0: Float64Array; private c1: Float64Array; private pk: Int16Array; private pi: Int16Array; private np = 0;
+  /** inverse rest frames, 3x3 row by row */ private restI: Float64Array; private m: Float64Array; private lp = new Vector3(1e9, 0, 0); private lyaw = 0; private scale = 0; private time = 0; private dirty = true;
   constructor(public rig: Rig, public s: ClothSpec, public bones: Bone[] = []) {
-    const n = (this.n = s.rows * s.cols), F = (k: number) => new Float32Array(k); this.x = F(n * 3); this.vel = F(n * 3); this.p = F(n * 3); this.t0 = F(n * 3); this.t1 = F(n * 3); this.nrm = F(n * 3); this.tn = F(n * 3); this.off = F(n * 12); this.noff = F(n * 12); this.bi = new Int16Array(n * 4); this.bw = F(n * 4); this.inv = F(n); this.drv = F(n);
+    const n = (this.n = s.rows * s.cols), n3 = n * 3; this.x = D64(n3); this.vel = D64(n3); this.p = D64(n3); this.t0 = D64(n3); this.t1 = D64(n3); this.nrm = D64(n3); this.tn = D64(n3); this.m = D64(n3); this.inv = D64(n); this.drv = D64(n); this.reach = Float64Array.from(s.reach); this.back = s.back === undefined ? null : D64(n); const bk = s.back as number | ArrayLike<number> | undefined; if (this.back) for (let i = 0; i < n; i++) this.back[i] = typeof bk === 'number' ? bk : bk![i];
     // bind-pose skeleton: rig rest translations and rotations
     const rp: Vector3[] = [], rq: Quaternion[] = []; const L = rig.lib.rig; L.names.forEach((_, i) => { const lp = new Vector3(rig.restT[i * 3], rig.restT[i * 3 + 1], rig.restT[i * 3 + 2]), lq = new Quaternion(...(L.restR[i] as [number, number, number, number])); const pa = L.parent[i]; if (pa < 0) { rp.push(lp); rq.push(lq); } else { rp.push(lp.applyQuaternion(rq[pa]).add(rp[pa])); rq.push(rq[pa].clone().multiply(lq)); } });
-    const N = F(n * 3), P = s.shape ?? s.pos; this.frames(P, N, q => this.restI.push(q.clone().invert())); if (s.shape) { N.fill(0); this.frames(s.pos, N); }
+    const N = D64(n3), P = s.shape ?? s.pos; this.restI = D64(n * 9); this.frames(P, N, this.restI); for (let i = 0; i < n; i++) { const R = this.restI, o = i * 9; let t = R[o + 1]; R[o + 1] = R[o + 3]; R[o + 3] = t; t = R[o + 2]; R[o + 2] = R[o + 6]; R[o + 6] = t; t = R[o + 5]; R[o + 5] = R[o + 7]; R[o + 7] = t; } if (s.shape) { N.fill(0); this.frames(s.pos, N); }
+    const used: number[] = [], is = [0], ib: number[] = [], io: number[] = [], inn: number[] = [];
     for (let i = 0; i < n; i++) {
-      this.inv[i] = s.reach[i] <= 0 ? 0 : 1; this.drv[i] = typeof s.drive === 'number' ? s.drive : s.drive?.[i] ?? 0;
-      for (let k = 0; k < 4; k++) { const w = s.weight[i * 4 + k] ?? 0; const b = w > 0 ? rig.i(s.bones[s.skin[i * 4 + k]]) : 0; this.bi[i * 4 + k] = b; this.bw[i * 4 + k] = w; qa.copy(rq[b]).invert(); v.set(s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]).sub(rp[b]).applyQuaternion(qa); this.off.set([v.x, v.y, v.z], (i * 4 + k) * 3); v.set(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]).applyQuaternion(qa); this.noff.set([v.x, v.y, v.z], (i * 4 + k) * 3); }
+      this.inv[i] = s.reach[i] <= 0 ? 0 : 1; this.drv[i] = typeof s.drive === 'number' ? s.drive : s.drive?.[i] ?? 0; let tot = 0; for (let k = 0; k < 4; k++) if (s.weight[i * 4 + k] > 0.03) tot += s.weight[i * 4 + k];
+      for (let k = 0; k < 4; k++) { const w = s.weight[i * 4 + k] / tot; if (!(s.weight[i * 4 + k] > 0.03)) continue; const b = rig.i(s.bones[s.skin[i * 4 + k]]); let u = used.indexOf(b); if (u < 0) u = used.push(b) - 1; ib.push(u); qa.copy(rq[b]).invert(); v.set(s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]).sub(rp[b]).applyQuaternion(qa); io.push(v.x * w, v.y * w, v.z * w, w); v.set(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]).applyQuaternion(qa); inn.push(v.x * w, v.y * w, v.z * w); } is.push(ib.length);
     }
-    for (const c of s.caps ?? BODY_CAPS) { const a = rig.i(c.a), b = rig.i(c.b ?? c.a); this.cq.push({ a, b, oa: new Vector3(...(c.oa ?? [0, 0, 0])).applyQuaternion(rq[a].clone().invert()), ob: new Vector3(...(c.ob ?? [0, 0, 0])).applyQuaternion(rq[b].clone().invert()), r: c.r + (s.skinT ?? 0.012), r2: (c.r2 ?? c.r) + (s.skinT ?? 0.012) }); }
-    this.c0 = F(this.cq.length * 6); this.c1 = F(this.cq.length * 6);
+    const slot = (b: number) => { let u = used.indexOf(b); if (u < 0) u = used.push(b) - 1; return u; }; const caps = s.caps ?? BODY_CAPS, sk = s.skinT ?? 0.012; this.co = D64(caps.length * 6);
+    caps.forEach((c, k) => { const a = rig.i(c.a), b = rig.i(c.b ?? c.a); this.cap.push({ a: slot(a), b: slot(b), r: c.r + sk, r2: (c.r2 ?? c.r) + sk }); v.set(...(c.oa ?? [0, 0, 0])).applyQuaternion(qa.copy(rq[a]).invert()).toArray(this.co, k * 6); v.set(...(c.ob ?? [0, 0, 0])).applyQuaternion(qa.copy(rq[b]).invert()).toArray(this.co, k * 6 + 3); });
+    this.c0 = D64(caps.length * 6); this.c1 = D64(caps.length * 6); this.pk = new Int16Array(caps.length * n); this.pi = new Int16Array(caps.length * n); this.used = Int16Array.from(used); this.bm = D64(used.length * 12); this.is = Int32Array.from(is); this.ib = Int16Array.from(ib); this.io = Float64Array.from(io); this.inn = Float64Array.from(inn); this.free = Int16Array.from([...Array(n).keys()].filter(i => this.inv[i]));
     // constraints
-    const con: number[] = [], len: number[] = [], kk: number[] = []; const d = (a: number, b: number) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]); const add = (a: number, b: number, k: number) => { if (this.inv[a] + this.inv[b] === 0 || k <= 0) return; con.push(a, b); len.push(d(a, b)); kk.push(k); };
-    const { rows: R, cols: C } = s; const at = (r: number, c: number) => (r < 0 || r >= R ? -1 : s.loop ? r * C + ((c + C) % C) : c < 0 || c >= C ? -1 : r * C + c); const wrap = s.loop && C > 2;
+    const ci: number[] = [], cj: number[] = [], len: number[] = [], wa: number[] = [], wb: number[] = []; const d = (a: number, b: number) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]); const add = (a: number, b: number, k: number) => { const t = this.inv[a] + this.inv[b]; if (t === 0 || k <= 0) return; ci.push(a * 3); cj.push(b * 3); len.push(d(a, b) ** 2); wa.push((k * this.inv[a]) / t * 2); wb.push((k * this.inv[b]) / t * 2); };
+    const { rows: R, cols: C } = s; const at = (r: number, c: number) => (r < 0 || r >= R ? -1 : s.loop ? r * C + ((c + C) % C) : c < 0 || c >= C ? -1 : r * C + c); const wrap = !!s.loop && C > 2;
     const sh = s.shear ?? 0.35, be = s.bend ?? 0.12;
-    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { const i = at(r, c); const l = (j: number, k: number) => { if (j >= 0 && j !== i) add(i, j, k); }; if (c < C - 1 || wrap) l(at(r, c + 1), 0.9); l(at(r + 1, c), 1); if (C > 1) { if (c < C - 1 || wrap) l(at(r + 1, c + 1), sh); if (c > 0 || wrap) l(at(r + 1, c - 1), sh); if (c < C - 2 || (wrap && C > 4)) l(at(r, c + 2), be); } l(at(r + 2, c), be); }
-    this.con = Int16Array.from(con); this.lens = Float32Array.from(len); this.cK = Float32Array.from(kk);
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { const i = at(r, c); const l = (j: number, k: number) => { if (j >= 0 && j !== i) add(i, j, k); }; l(at(r + 2, c), be); if (C > 1) { if (c < C - 2 || (wrap && C > 4)) l(at(r, c + 2), be); if (c < C - 1 || wrap) l(at(r + 1, c + 1), sh); if (c > 0 || wrap) l(at(r + 1, c - 1), sh); if (c < C - 1 || wrap) l(at(r, c + 1), 0.9); } l(at(r + 1, c), 1); }
+    this.ci = Int16Array.from(ci); this.cj = Int16Array.from(cj); this.len2 = Float64Array.from(len); this.L2 = D64(len.length); this.wa = Float64Array.from(wa); this.wb = Float64Array.from(wb);
     // tethers: a point can never be further from its column's anchor than the cloth is long, so few iterations suffice
-    this.teth = F(n); this.tethI = new Int16Array(n).fill(-1); for (let c = 0; c < C; c++) { let anchor = -1, l = 0; for (let r = 0; r < R; r++) { const i = r * C + c; if (r > 0) l += d(i, i - C); if (!this.inv[i]) { anchor = i; l = 0; } else if (anchor >= 0) { this.tethI[i] = anchor; this.teth[i] = l * 1.02; } } }
+    this.teth = D64(n); this.tethI = new Int16Array(n).fill(-1); for (let c = 0; c < C; c++) { let anchor = -1, l = 0; for (let r = 0; r < R; r++) { const i = r * C + c; if (r > 0) l += d(i, i - C); if (!this.inv[i]) { anchor = i; l = 0; } else if (anchor >= 0) { this.tethI[i] = anchor * 3; this.teth[i] = l * 1.02; } } }
+    for (const b of bones) if (b) b.matrixAutoUpdate = false; // write() fills the matrices itself
   }
   /** snap onto the body, no motion */
   reset() { this.dirty = true; }
   /** a push, e.g. from a blow: world-space velocity change, stronger toward the hem */
   kick(x: number, y: number, z: number) { const { rows: R, cols: C } = this.s; for (let i = 0; i < this.n; i++) if (this.inv[i]) { const k = Math.floor(i / C) / Math.max(1, R - 1); this.vel[i * 3] += x * k; this.vel[i * 3 + 1] += y * k; this.vel[i * 3 + 2] += z * k; } }
 
-  /** outward normals and full frames of a grid of points; cb receives one rotation per point (reused object) */
-  private frames(P: ArrayLike<number>, N: Float32Array, cb?: (f: Quaternion, i: number) => void) {
-    const { rows: R, cols: C, loop } = this.s; const e = FR;
-    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
-      const i = r * C + c, u = r > 0 ? i - C : i, d = r < R - 1 ? i + C : i; let dx = P[d * 3] - P[u * 3], dy = P[d * 3 + 1] - P[u * 3 + 1], dz = P[d * 3 + 2] - P[u * 3 + 2]; let l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
-      if (C === 1) { N[i * 3] = N[i * 3 + 1] = N[i * 3 + 2] = 0; e.d.set(dx, dy, dz); if (cb) { // chain: carry the frame down with the least twist
-          if (r === 0) e.q.setFromUnitVectors(DOWN, e.d); else { v.copy(DOWN).applyQuaternion(e.q); e.q.premultiply(qb.setFromUnitVectors(v, e.d)); } cb(e.q, i); } continue; }
-      const a = loop ? r * C + ((c + C - 1) % C) : c > 0 ? i - 1 : i, b = loop ? r * C + ((c + 1) % C) : c < C - 1 ? i + 1 : i; let ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
-      let nx = uy * dz - uz * dy, ny = uz * dx - ux * dz, nz = ux * dy - uy * dx; l = Math.hypot(nx, ny, nz); if (l < 1e-9) { nx = N[i * 3]; ny = N[i * 3 + 1]; nz = N[i * 3 + 2]; if (nx * nx + ny * ny + nz * nz < 0.5) nz = 1; } else { nx /= l; ny /= l; nz /= l; }
-      N[i * 3] = nx; N[i * 3 + 1] = ny; N[i * 3 + 2] = nz; if (!cb) continue;
-      ux = dy * nz - dz * ny; uy = dz * nx - dx * nz; uz = dx * ny - dy * nx; e.basis(ux, uy, uz, dx, dy, dz, nx, ny, nz); cb(e.q, i);
+  /** outward normals and, into M, the full frame of every point as a 3x3 matrix (columns across, down, out) */
+  private frames(P: ArrayLike<number>, N: Float64Array, M?: Float64Array) {
+    const { rows: R, cols: C, loop } = this.s;
+    if (C === 1) { // chain: carry the frame down with the least twist
+      if (!M) return; for (let i = 0; i < R; i++) { const u = (i > 0 ? i - 1 : i) * 3, d = (i < R - 1 ? i + 1 : i) * 3; v.set(P[d] - P[u], P[d + 1] - P[u + 1], P[d + 2] - P[u + 2]).normalize(); if (i === 0) qc.setFromUnitVectors(DOWN, v); else { VB.copy(DOWN).applyQuaternion(qc); qc.premultiply(qb.setFromUnitVectors(VB, v)); } const { x, y, z, w } = qc, o = i * 9; M[o] = 1 - 2 * (y * y + z * z); M[o + 1] = 2 * (x * y - z * w); M[o + 2] = 2 * (x * z + y * w); M[o + 3] = 2 * (x * y + z * w); M[o + 4] = 1 - 2 * (x * x + z * z); M[o + 5] = 2 * (y * z - x * w); M[o + 6] = 2 * (x * z - y * w); M[o + 7] = 2 * (y * z + x * w); M[o + 8] = 1 - 2 * (x * x + y * y); } return;
+    }
+    for (let r = 0, i = 0; r < R; r++) for (let c = 0; c < C; c++, i++) {
+      const u = (r > 0 ? i - C : i) * 3, d = (r < R - 1 ? i + C : i) * 3, a = (c > 0 ? i - 1 : loop ? i + C - 1 : i) * 3, b = (c < C - 1 ? i + 1 : loop ? i - C + 1 : i) * 3, i3 = i * 3;
+      let dx = P[d] - P[u], dy = P[d + 1] - P[u + 1], dz = P[d + 2] - P[u + 2], l = 1 / (Math.sqrt(dx * dx + dy * dy + dz * dz) || 1); dx *= l; dy *= l; dz *= l; const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+      let nx = uy * dz - uz * dy, ny = uz * dx - ux * dz, nz = ux * dy - uy * dx; l = Math.sqrt(nx * nx + ny * ny + nz * nz); if (l < 1e-9) { nx = N[i3]; ny = N[i3 + 1]; nz = N[i3 + 2]; if (nx * nx + ny * ny + nz * nz < 0.5) nz = 1; } else { l = 1 / l; nx *= l; ny *= l; nz *= l; }
+      N[i3] = nx; N[i3 + 1] = ny; N[i3 + 2] = nz; if (!M) continue; const o = i * 9;
+      M[o] = dy * nz - dz * ny; M[o + 3] = dz * nx - dx * nz; M[o + 6] = dx * ny - dy * nx; M[o + 1] = dx; M[o + 4] = dy; M[o + 7] = dz; M[o + 2] = nx; M[o + 5] = ny; M[o + 8] = nz;
     }
   }
+  /** where the body wants every point, and the capsules, in the world */
   private pose(pos: Vector3, yaw: number, scale: number) {
-    const { mp, mq } = this.rig, sn = Math.sin(yaw), cs = Math.cos(yaw), T = this.t1, W = this.tn, n = this.n;
-    for (let i = 0; i < n; i++) {
-      let x = 0, y = 0, z = 0, a = 0, b = 0, c = 0;
-      for (let k = 0; k < 4; k++) { const w = this.bw[i * 4 + k]; if (w <= 0) continue; const j = this.bi[i * 4 + k], j3 = j * 3, j4 = j * 4, o = (i * 4 + k) * 3; const qx = mq[j4], qy_ = mq[j4 + 1], qz = mq[j4 + 2], qw = mq[j4 + 3];
-        for (let m = 0; m < 2; m++) { const S = m ? this.noff : this.off, tx = S[o], ty = S[o + 1], tz = S[o + 2]; const ux = 2 * (qy_ * tz - qz * ty), uy = 2 * (qz * tx - qx * tz), uz = 2 * (qx * ty - qy_ * tx); const rx = tx + qw * ux + qy_ * uz - qz * uy, ry = ty + qw * uy + qz * ux - qx * uz, rz = tz + qw * uz + qx * uy - qy_ * ux; if (m) { a += w * rx; b += w * ry; c += w * rz; } else { x += w * (mp[j3] + rx); y += w * (mp[j3 + 1] + ry); z += w * (mp[j3 + 2] + rz); } } }
-      T[i * 3] = pos.x + (x * cs + z * sn) * scale; T[i * 3 + 1] = pos.y + y * scale; T[i * 3 + 2] = pos.z + (-x * sn + z * cs) * scale; const l = 1 / (Math.hypot(a, b, c) || 1); W[i * 3] = (a * cs + c * sn) * l; W[i * 3 + 1] = b * l; W[i * 3 + 2] = (-a * sn + c * cs) * l;
+    const { mp, mq } = this.rig, sn = Math.sin(yaw) * scale, cs = Math.cos(yaw) * scale, T = this.t1, W = this.tn, n = this.n, B = this.bm, { used, is, ib, io, inn } = this, px = pos.x, py = pos.y, pz = pos.z;
+    for (let u = 0; u < used.length; u++) { // bone -> world, scaled
+      const j = used[u], j3 = j * 3, j4 = j * 4, x = mq[j4], y = mq[j4 + 1], z = mq[j4 + 2], w = mq[j4 + 3], o = u * 12; const a = 1 - 2 * (y * y + z * z), b = 2 * (x * y - z * w), c = 2 * (x * z + y * w), g = 2 * (x * z - y * w), h = 2 * (y * z + x * w), i = 1 - 2 * (x * x + y * y), tx = mp[j3], tz = mp[j3 + 2];
+      B[o] = a * cs + g * sn; B[o + 1] = b * cs + h * sn; B[o + 2] = c * cs + i * sn; B[o + 3] = px + tx * cs + tz * sn; B[o + 4] = 2 * (x * y + z * w) * scale; B[o + 5] = (1 - 2 * (x * x + z * z)) * scale; B[o + 6] = 2 * (y * z - x * w) * scale; B[o + 7] = py + mp[j3 + 1] * scale; B[o + 8] = g * cs - a * sn; B[o + 9] = h * cs - b * sn; B[o + 10] = i * cs - c * sn; B[o + 11] = pz + tz * cs - tx * sn;
     }
-    this.cq.forEach((c, k) => { for (let m = 0; m < 2; m++) { const j = m ? c.b : c.a; v.copy(m ? c.ob : c.oa).applyQuaternion(q.set(mq[j * 4], mq[j * 4 + 1], mq[j * 4 + 2], mq[j * 4 + 3])); const x = v.x + mp[j * 3], y = v.y + mp[j * 3 + 1], z = v.z + mp[j * 3 + 2], o = k * 6 + m * 3; this.c1[o] = pos.x + (x * cs + z * sn) * scale; this.c1[o + 1] = pos.y + y * scale; this.c1[o + 2] = pos.z + (-x * sn + z * cs) * scale; } });
+    const nn = this.back !== null;
+    for (let i = 0; i < n; i++) {
+      let x = 0, y = 0, z = 0, a = 0, b = 0, c = 0; for (let k = is[i]; k < is[i + 1]; k++) { const o = ib[k] * 12, k4 = k * 4, ox = io[k4], oy = io[k4 + 1], oz = io[k4 + 2], w = io[k4 + 3]; x += B[o] * ox + B[o + 1] * oy + B[o + 2] * oz + B[o + 3] * w; y += B[o + 4] * ox + B[o + 5] * oy + B[o + 6] * oz + B[o + 7] * w; z += B[o + 8] * ox + B[o + 9] * oy + B[o + 10] * oz + B[o + 11] * w; if (nn) { const k3 = k * 3, nx = inn[k3], ny = inn[k3 + 1], nz = inn[k3 + 2]; a += B[o] * nx + B[o + 1] * ny + B[o + 2] * nz; b += B[o + 4] * nx + B[o + 5] * ny + B[o + 6] * nz; c += B[o + 8] * nx + B[o + 9] * ny + B[o + 10] * nz; } }
+      const i3 = i * 3; T[i3] = x; T[i3 + 1] = y; T[i3 + 2] = z; if (nn) { const l = 1 / (Math.sqrt(a * a + b * b + c * c) || 1); W[i3] = a * l; W[i3 + 1] = b * l; W[i3 + 2] = c * l; }
+    }
   }
+  private capsules() { const B = this.bm, C = this.co, D = this.c1; this.cap.forEach((c, k) => { for (let m = 0; m < 2; m++) { const o = (m ? c.b : c.a) * 12, q = k * 6 + m * 3, x = C[q], y = C[q + 1], z = C[q + 2]; D[q] = B[o] * x + B[o + 1] * y + B[o + 2] * z + B[o + 3]; D[q + 1] = B[o + 4] * x + B[o + 5] * y + B[o + 6] * z + B[o + 7]; D[q + 2] = B[o + 8] * x + B[o + 9] * y + B[o + 10] * z + B[o + 11]; } }); }
+  private size(scale: number) { if (scale === this.scale) return; this.scale = scale; for (let i = 0; i < this.L2.length; i++) this.L2[i] = this.len2[i] * scale * scale; }
   update(dt: number, pos: Vector3, yaw: number, scale = 1) {
-    if (dt <= 0 && !this.dirty) return; const n = this.n, S = this.s, x = this.x, vel = this.vel, t0 = this.t0, t1 = this.t1; this.scale = scale;
-    t0.set(t1); this.c0.set(this.c1); this.pose(pos, yaw, scale);
-    const jump = Math.hypot(pos.x - this.lp.x, pos.y - this.lp.y, pos.z - this.lp.z);
-    if (this.dirty || jump > 4) { x.set(t1); vel.fill(0); t0.set(t1); this.c0.set(this.c1); this.dirty = false; this.lp.copy(pos); this.lyaw = yaw; for (let k = 0; k < 40; k++) this.sub(1 / 90, 1, pos.y); this.write(pos, yaw); return; }
-    { // be carried along with part of the character's travel and turn
-      const k = jump > 0.8 ? 1 : (S.carry ?? 0.35); const dx = (pos.x - this.lp.x) * k, dy = (pos.y - this.lp.y) * k, dz = (pos.z - this.lp.z) * k; let da = yaw - this.lyaw; da = Math.atan2(Math.sin(da), Math.cos(da)) * k; const cs = Math.cos(da), sn = Math.sin(da);
-      for (let i = 0; i < n; i++) { const i3 = i * 3, rx = x[i3] - this.lp.x, rz = x[i3 + 2] - this.lp.z; x[i3] = this.lp.x + rx * cs + rz * sn + dx; x[i3 + 1] += dy; x[i3 + 2] = this.lp.z - rx * sn + rz * cs + dz; }
-      if (jump > 0.8) { t0.set(t1); this.c0.set(this.c1); }
-    }
-    this.lp.copy(pos); this.lyaw = yaw; dt = Math.min(dt, 0.05); const m = clampN(Math.ceil(dt * 150 - 0.01), 1, 5), h = dt / m; for (let k = 1; k <= m; k++) this.sub(h, k / m, pos.y); this.write(pos, yaw);
+    if (!Cloth.enabled || (dt <= 0 && !this.dirty)) return; const x = this.x, t0 = this.t0, t1 = this.t1, lp = this.lp; this.size(scale);
+    t0.set(t1); this.c0.set(this.c1); this.pose(pos, yaw, scale); this.capsules(); const jx = pos.x - lp.x, jy = pos.y - lp.y, jz = pos.z - lp.z, jump = Math.sqrt(jx * jx + jy * jy + jz * jz);
+    if (this.dirty || jump > 4) { this.settle(pos, yaw, 14); return; }
+    // be carried along with part of the character's travel and turn
+    const k = jump > 0.8 ? 1 : (this.s.carry ?? 0.35), dx = jx * k, dy = jy * k, dz = jz * k; let da = yaw - this.lyaw; da = Math.atan2(Math.sin(da), Math.cos(da)) * k; const cs = Math.cos(da), sn = Math.sin(da);
+    for (let i = 0; i < x.length; i += 3) { const rx = x[i] - lp.x, rz = x[i + 2] - lp.z; x[i] = lp.x + rx * cs + rz * sn + dx; x[i + 1] += dy; x[i + 2] = lp.z - rx * sn + rz * cs + dz; }
+    if (jump > 0.8) { t0.set(t1); this.c0.set(this.c1); } lp.copy(pos); this.lyaw = yaw; dt = Math.min(dt, 0.05); const m = dt > 0.026 ? 3 : 2, h = dt / m; this.near(); for (let k = 1; k <= m; k++) this.sub(h, k / m, pos.y, yaw); this.write(pos, yaw);
   }
-  private sub(h: number, u: number, floor: number) {
-    const { n, x, p, vel, t0, t1, inv, tn } = this, S = this.s, sc = this.scale; this.time += h; const tm = this.time;
-    const g = (S.gravity ?? 9.8) * h, dm = Math.exp(-(S.damp ?? 1.4) * h), dr = (S.drag ?? 2.2) * h; const gu = wind.gust * (0.5 + 0.5 * Math.sin(tm * 1.7) * Math.sin(tm * 0.63 + 1)); this.frames(x, this.nrm);
-    for (let i = 0; i < n; i++) {
-      const i3 = i * 3; p[i3] = x[i3]; p[i3 + 1] = x[i3 + 1]; p[i3 + 2] = x[i3 + 2]; if (!inv[i]) { for (let k = 0; k < 3; k++) x[i3 + k] = t0[i3 + k] + (t1[i3 + k] - t0[i3 + k]) * u; continue; }
-      const ph = tm * 5.1 + p[i3] * 3 + p[i3 + 1] * 4; const wx = wind.x * (1 + gu * Math.sin(ph)) - vel[i3], wy = 0.15 * gu * Math.sin(ph * 1.3) - vel[i3 + 1], wz = wind.z * (1 + gu * Math.cos(ph * 0.8)) - vel[i3 + 2];
-      const nx = this.nrm[i3], ny = this.nrm[i3 + 1], nz = this.nrm[i3 + 2]; const f = S.cols === 1 ? 0 : (nx * wx + ny * wy + nz * wz) * dr, e = dr * 0.12;
-      vel[i3] = (vel[i3] + nx * f + wx * e) * dm; vel[i3 + 1] = (vel[i3 + 1] + ny * f + wy * e) * dm - g; vel[i3 + 2] = (vel[i3 + 2] + nz * f + wz * e) * dm;
-      const D = this.drv[i] * h; for (let k = 0; k < 3; k++) { x[i3 + k] += vel[i3 + k] * h; if (D > 0) x[i3 + k] += (t0[i3 + k] + (t1[i3 + k] - t0[i3 + k]) * u - x[i3 + k]) * D; }
+  /** no simulation: every point where the body carries it. A later update() falls into motion from here */
+  follow(pos: Vector3, yaw: number, scale = 1) { if (!Cloth.enabled) return; this.size(scale); this.pose(pos, yaw, scale); this.capsules(); this.x.set(this.t1); this.vel.fill(0); this.hold(pos, yaw); this.write(pos, yaw); }
+  /** left alone for a while: pick up from the shape on screen, moved to where the character is now */
+  wake(pos: Vector3, yaw: number, scale = 1) { if (!Cloth.enabled) return; this.size(scale); this.pose(pos, yaw, scale); this.capsules(); this.vel.fill(0); this.hold(pos, yaw); const { x, m } = this, cs = Math.cos(yaw) * scale, sn = Math.sin(yaw) * scale; for (let i = 0; i < x.length; i += 3) { x[i] = pos.x + m[i] * cs + m[i + 2] * sn; x[i + 1] = pos.y + m[i + 1] * scale; x[i + 2] = pos.z + m[i + 2] * cs - m[i] * sn; } }
+  private hold(pos: Vector3, yaw: number) { this.t0.set(this.t1); this.c0.set(this.c1); this.lp.copy(pos); this.lyaw = yaw; this.dirty = false; }
+  private settle(pos: Vector3, yaw: number, steps: number) { this.x.set(this.t1); this.vel.fill(0); this.hold(pos, yaw); for (let k = 0; k < steps; k++) { if (k % 3 === 0) this.near(); this.sub(1 / 60, 1, pos.y, yaw); } this.vel.fill(0); this.write(pos, yaw); }
+  /** which points can meet which capsule before the next update */
+  private near() {
+    const { x, free, cap, c0, c1, pk, pi, scale: sc } = this, nf = free.length; let np = 0, x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9; for (let f = 0; f < nf; f++) { const i = free[f] * 3, a = x[i], b = x[i + 1], c = x[i + 2]; if (a < x0) x0 = a; if (a > x1) x1 = a; if (b < y0) y0 = b; if (b > y1) y1 = b; if (c < z0) z0 = c; if (c > z1) z1 = c; }
+    for (let k = 0; k < cap.length; k++) {
+      const o = k * 6, ax = c1[o], ay = c1[o + 1], az = c1[o + 2], ex = c1[o + 3], ey = c1[o + 4], ez = c1[o + 5], mv = Math.max(Math.abs(ax - c0[o]) + Math.abs(ay - c0[o + 1]) + Math.abs(az - c0[o + 2]), Math.abs(ex - c0[o + 3]) + Math.abs(ey - c0[o + 4]) + Math.abs(ez - c0[o + 5])), r = Math.max(cap[k].r, cap[k].r2) * sc + LEAN + mv;
+      if (Math.max(ax, ex) + r < x0 || Math.min(ax, ex) - r > x1 || Math.max(ay, ey) + r < y0 || Math.min(ay, ey) - r > y1 || Math.max(az, ez) + r < z0 || Math.min(az, ez) - r > z1) continue; const bx = ex - ax, by = ey - ay, bz = ez - az, ib = 1 / (bx * bx + by * by + bz * bz || 1e-9), r2 = r * r;
+      for (let f = 0; f < nf; f++) { const i = free[f] * 3, qx = x[i] - ax, qy = x[i + 1] - ay, qz = x[i + 2] - az; let t = (qx * bx + qy * by + qz * bz) * ib; t = t < 0 ? 0 : t > 1 ? 1 : t; const dx = qx - bx * t, dy = qy - by * t, dz = qz - bz * t; if (dx * dx + dy * dy + dz * dz < r2) { pk[np] = k; pi[np++] = i; } }
     }
-    const it = S.iterations ?? 4, con = this.con, L = this.lens, K = this.cK, nc = L.length;
-    for (let a = 0; a < it; a++) {
-      for (let c = 0; c < nc; c++) { const i = con[c * 2], j = con[c * 2 + 1], i3 = i * 3, j3 = j * 3; const dx = x[j3] - x[i3], dy = x[j3 + 1] - x[i3 + 1], dz = x[j3 + 2] - x[i3 + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6, wi = inv[i], wj = inv[j]; const f = ((d - L[c] * sc) / d) * K[c] / (wi + wj); x[i3] += dx * f * wi; x[i3 + 1] += dy * f * wi; x[i3 + 2] += dz * f * wi; x[j3] -= dx * f * wj; x[j3 + 1] -= dy * f * wj; x[j3 + 2] -= dz * f * wj; }
-      this.limits(u, tn); this.collide(u, floor);
-    }
-    const vh = 1 / h; for (let i = 0; i < n; i++) if (inv[i]) { const i3 = i * 3; let ax = (x[i3] - p[i3]) * vh, ay = (x[i3 + 1] - p[i3 + 1]) * vh, az = (x[i3 + 2] - p[i3 + 2]) * vh; const l = Math.hypot(ax, ay, az); if (l > 14) { const k = 14 / l; ax *= k; ay *= k; az *= k; } vel[i3] = ax; vel[i3 + 1] = ay; vel[i3 + 2] = az; }
+    this.np = np;
   }
-  private limits(u: number, tn: Float32Array) {
-    const { n, x, t0, t1, inv, s: S, scale: sc } = this;
-    for (let i = 0; i < n; i++) { if (!inv[i]) continue; const i3 = i * 3;
-      const a = this.tethI[i]; if (a >= 0) { const a3 = a * 3, dx = x[i3] - x[a3], dy = x[i3 + 1] - x[a3 + 1], dz = x[i3 + 2] - x[a3 + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz), m = this.teth[i] * sc; if (d > m) { const k = m / d - 1; x[i3] += dx * k; x[i3 + 1] += dy * k; x[i3 + 2] += dz * k; } }
-      const tx = t0[i3] + (t1[i3] - t0[i3]) * u, ty = t0[i3 + 1] + (t1[i3 + 1] - t0[i3 + 1]) * u, tz = t0[i3 + 2] + (t1[i3 + 2] - t0[i3 + 2]) * u; let dx = x[i3] - tx, dy = x[i3 + 1] - ty, dz = x[i3 + 2] - tz;
-      if (S.back) { const nd = dx * tn[i3] + dy * tn[i3 + 1] + dz * tn[i3 + 2], b = -S.back[i] * sc; if (nd < b) { const k = b - nd; x[i3] += tn[i3] * k; x[i3 + 1] += tn[i3 + 1] * k; x[i3 + 2] += tn[i3 + 2] * k; dx += tn[i3] * k; dy += tn[i3 + 1] * k; dz += tn[i3 + 2] * k; } }
-      const m = S.reach[i] * sc, d2 = dx * dx + dy * dy + dz * dz; if (d2 > m * m) { const k = m / Math.sqrt(d2) - 1; x[i3] += dx * k; x[i3 + 1] += dy * k; x[i3 + 2] += dz * k; }
+  private sub(h: number, u: number, floor: number, yaw: number) {
+    const { x, p, vel, t0, t1, nrm, free, drv } = this, S = this.s, nf = free.length; this.time += h; const tm = this.time, flat = S.cols === 1, w1 = 1 - u;
+    const g = (S.gravity ?? 9.8) * h, dm = Math.exp(-(S.damp ?? 1.4) * h), dr = (S.drag ?? 2.2) * h, e = dr * 0.12, gu = wind.gust * (0.5 + 0.5 * Math.sin(tm * 1.7) * Math.sin(tm * 0.63 + 1)), cs = Math.cos(yaw), sn = Math.sin(yaw), WX = wind.x, WZ = wind.z;
+    for (let i = 0; i < x.length; i++) { p[i] = x[i]; } for (let i = 0; i < this.n; i++) if (!this.inv[i]) { const i3 = i * 3; x[i3] = t0[i3] * w1 + t1[i3] * u; x[i3 + 1] = t0[i3 + 1] * w1 + t1[i3 + 1] * u; x[i3 + 2] = t0[i3 + 2] * w1 + t1[i3 + 2] * u; }
+    for (let f = 0; f < nf; f++) {
+      const i = free[f], i3 = i * 3; let vx = vel[i3], vy = vel[i3 + 1], vz = vel[i3 + 2]; const ph = tm * 5.1 + p[i3] * 3 + p[i3 + 1] * 4, s1 = gu * Math.sin(ph), wx = WX * (1 + s1) - vx, wy = 0.15 * s1 - vy, wz = WZ * (1 + gu * Math.sin(ph * 0.8 + 1.5)) - vz; let k = 0, nx = 0, ny = 0, nz = 0;
+      if (!flat) { const a = nrm[i3], b = nrm[i3 + 2]; nx = a * cs + b * sn; ny = nrm[i3 + 1]; nz = b * cs - a * sn; k = (nx * wx + ny * wy + nz * wz) * dr; }
+      vx = (vx + nx * k + wx * e) * dm; vy = (vy + ny * k + wy * e) * dm - g; vz = (vz + nz * k + wz * e) * dm; let ax = x[i3] + vx * h, ay = x[i3 + 1] + vy * h, az = x[i3 + 2] + vz * h; const D = drv[i] * h; if (D > 0) { ax += (t0[i3] * w1 + t1[i3] * u - ax) * D; ay += (t0[i3 + 1] * w1 + t1[i3 + 1] * u - ay) * D; az += (t0[i3 + 2] * w1 + t1[i3 + 2] * u - az) * D; } x[i3] = ax; x[i3 + 1] = ay; x[i3 + 2] = az;
+    }
+    const it = S.iterations ?? 2; for (let a = 0; a < it; a++) this.links(); this.limits(u); this.collide(u, floor);
+    const vh = 1 / h; for (let f = 0; f < nf; f++) { const i3 = free[f] * 3; let ax = (x[i3] - p[i3]) * vh, ay = (x[i3 + 1] - p[i3 + 1]) * vh, az = (x[i3 + 2] - p[i3 + 2]) * vh; const l = ax * ax + ay * ay + az * az; if (l > 196) { const k = 14 / Math.sqrt(l); ax *= k; ay *= k; az *= k; } vel[i3] = ax; vel[i3 + 1] = ay; vel[i3 + 2] = az; }
+  }
+  /** lengths, softest first; (d2 - L2) / (d2 + L2) stands in for (d - L) / d and saves the root */
+  private links() { const { x, ci, cj, L2, wa, wb } = this; for (let c = 0; c < ci.length; c++) { const i = ci[c], j = cj[c], xi = x[i], yi = x[i + 1], zi = x[i + 2], xj = x[j], yj = x[j + 1], zj = x[j + 2], dx = xj - xi, dy = yj - yi, dz = zj - zi, d = dx * dx + dy * dy + dz * dz, L = L2[c], f = (d - L) / (d + L), a = f * wa[c], b = f * wb[c]; x[i] = xi + dx * a; x[i + 1] = yi + dy * a; x[i + 2] = zi + dz * a; x[j] = xj - dx * b; x[j + 1] = yj - dy * b; x[j + 2] = zj - dz * b; } }
+  private limits(u: number) {
+    const { x, t0, t1, tn, free, tethI, teth, reach, back, scale: sc } = this, w1 = 1 - u;
+    for (let f = 0; f < free.length; f++) { const i = free[f], i3 = i * 3; let px = x[i3], py = x[i3 + 1], pz = x[i3 + 2];
+      const a = tethI[i]; if (a >= 0) { const dx = px - x[a], dy = py - x[a + 1], dz = pz - x[a + 2], d = dx * dx + dy * dy + dz * dz, m = teth[i] * sc; if (d > m * m) { const k = m / Math.sqrt(d) - 1; px += dx * k; py += dy * k; pz += dz * k; } }
+      const tx = t0[i3] * w1 + t1[i3] * u, ty = t0[i3 + 1] * w1 + t1[i3 + 1] * u, tz = t0[i3 + 2] * w1 + t1[i3 + 2] * u; let dx = px - tx, dy = py - ty, dz = pz - tz;
+      if (back !== null) { const nx = tn[i3], ny = tn[i3 + 1], nz = tn[i3 + 2], nd = dx * nx + dy * ny + dz * nz, b = -back[i] * sc; if (nd < b) { const k = b - nd; dx += nx * k; dy += ny * k; dz += nz * k; } }
+      const m = reach[i] * sc, d = dx * dx + dy * dy + dz * dz; if (d > m * m) { const k = m / Math.sqrt(d); dx *= k; dy *= k; dz *= k; } x[i3] = tx + dx; x[i3 + 1] = ty + dy; x[i3 + 2] = tz + dz;
     }
   }
   private collide(u: number, floor: number) {
-    const { n, x, p, inv, cq, c0, c1, scale: sc } = this, fl = floor + 0.012;
-    for (let k = 0; k < cq.length; k++) { const o = k * 6; const ax = c0[o] + (c1[o] - c0[o]) * u, ay = c0[o + 1] + (c1[o + 1] - c0[o + 1]) * u, az = c0[o + 2] + (c1[o + 2] - c0[o + 2]) * u, bx = c0[o + 3] + (c1[o + 3] - c0[o + 3]) * u - ax, by = c0[o + 4] + (c1[o + 4] - c0[o + 4]) * u - ay, bz = c0[o + 5] + (c1[o + 5] - c0[o + 5]) * u - az; const bb = bx * bx + by * by + bz * bz || 1e-9, r1 = cq[k].r * sc, r2 = cq[k].r2 * sc;
-      for (let i = 0; i < n; i++) { if (!inv[i]) continue; const i3 = i * 3; const qx = x[i3] - ax, qy_ = x[i3 + 1] - ay, qz = x[i3 + 2] - az; const t = clampN((qx * bx + qy_ * by + qz * bz) / bb, 0, 1), dx = qx - bx * t, dy = qy_ - by * t, dz = qz - bz * t, r = r1 + (r2 - r1) * t, d2 = dx * dx + dy * dy + dz * dz; if (d2 >= r * r || d2 < 1e-10) continue; const d = Math.sqrt(d2), f = (r - d) / d; x[i3] += dx * f; x[i3 + 1] += dy * f; x[i3 + 2] += dz * f; for (let m = 0; m < 3; m++) x[i3 + m] += (p[i3 + m] - x[i3 + m]) * 0.12; }
+    const { x, p, cap, c0, c1, pk, pi, np, free, scale: sc } = this, fl = floor + 0.012, w1 = 1 - u; let last = -1, ax = 0, ay = 0, az = 0, bx = 0, by = 0, bz = 0, ib = 0, r1 = 0, dr = 0;
+    for (let q = 0; q < np; q++) {
+      const k = pk[q], i = pi[q]; if (k !== last) { last = k; const o = k * 6; ax = c0[o] * w1 + c1[o] * u; ay = c0[o + 1] * w1 + c1[o + 1] * u; az = c0[o + 2] * w1 + c1[o + 2] * u; bx = c0[o + 3] * w1 + c1[o + 3] * u - ax; by = c0[o + 4] * w1 + c1[o + 4] * u - ay; bz = c0[o + 5] * w1 + c1[o + 5] * u - az; ib = 1 / (bx * bx + by * by + bz * bz || 1e-9); r1 = cap[k].r * sc; dr = (cap[k].r2 - cap[k].r) * sc; }
+      const qx = x[i] - ax, qy = x[i + 1] - ay, qz = x[i + 2] - az; let t = (qx * bx + qy * by + qz * bz) * ib; t = t < 0 ? 0 : t > 1 ? 1 : t; const dx = qx - bx * t, dy = qy - by * t, dz = qz - bz * t, r = r1 + dr * t, d2 = dx * dx + dy * dy + dz * dz; if (d2 >= r * r || d2 < 1e-10) continue; const f = r / Math.sqrt(d2) - 1; let X = x[i] + dx * f, Y = x[i + 1] + dy * f, Z = x[i + 2] + dz * f; x[i] = X + (p[i] - X) * 0.12; x[i + 1] = Y + (p[i + 1] - Y) * 0.12; x[i + 2] = Z + (p[i + 2] - Z) * 0.12;
     }
-    for (let i = 0; i < n; i++) { const i3 = i * 3; if (inv[i] && x[i3 + 1] < fl) { x[i3 + 1] = fl; x[i3] += (p[i3] - x[i3]) * 0.4; x[i3 + 2] += (p[i3 + 2] - x[i3 + 2]) * 0.4; } }
+    for (let f = 0; f < free.length; f++) { const i = free[f] * 3; if (x[i + 1] < fl) { x[i + 1] = fl; x[i] += (p[i] - x[i]) * 0.4; x[i + 2] += (p[i + 2] - x[i + 2]) * 0.4; } }
   }
   /** move the bones: model space = world with the character's place, turn and size taken out */
   private write(pos: Vector3, yaw: number) {
-    if (!this.bones.length) return; const sc = 1 / this.scale, cs = Math.cos(yaw), sn = Math.sin(yaw), x = this.x, m = this.p; for (let i = 0; i < this.n * 3; i += 3) { const dx = (x[i] - pos.x) * sc, dz = (x[i + 2] - pos.z) * sc; m[i] = dx * cs - dz * sn; m[i + 1] = (x[i + 1] - pos.y) * sc; m[i + 2] = dx * sn + dz * cs; }
-    this.frames(m, this.nrm, (f, i) => { const b = this.bones[i]; if (!b) return; b.position.set(m[i * 3], m[i * 3 + 1], m[i * 3 + 2]); b.quaternion.copy(f).multiply(this.restI[i]); });
+    const sc = 1 / this.scale, cs = Math.cos(yaw) * sc, sn = Math.sin(yaw) * sc, { x, m, n, restI: Q, bones } = this; for (let i = 0; i < n * 3; i += 3) { const dx = x[i] - pos.x, dz = x[i + 2] - pos.z; m[i] = dx * cs - dz * sn; m[i + 1] = (x[i + 1] - pos.y) * sc; m[i + 2] = dx * sn + dz * cs; }
+    if (FM.length < n * 9) FM = D64(n * 9); const F = FM; this.frames(m, this.nrm, F);
+    for (let i = 0; i < bones.length; i++) { const b = bones[i]; if (!b) continue; const e = b.matrix.elements, o = i * 9, i3 = i * 3, a0 = F[o], a1 = F[o + 1], a2 = F[o + 2], b0 = F[o + 3], b1 = F[o + 4], b2 = F[o + 5], c0 = F[o + 6], c1 = F[o + 7], c2 = F[o + 8], q0 = Q[o], q1 = Q[o + 1], q2 = Q[o + 2], q3 = Q[o + 3], q4 = Q[o + 4], q5 = Q[o + 5], q6 = Q[o + 6], q7 = Q[o + 7], q8 = Q[o + 8];
+      e[0] = a0 * q0 + a1 * q3 + a2 * q6; e[1] = b0 * q0 + b1 * q3 + b2 * q6; e[2] = c0 * q0 + c1 * q3 + c2 * q6; e[4] = a0 * q1 + a1 * q4 + a2 * q7; e[5] = b0 * q1 + b1 * q4 + b2 * q7; e[6] = c0 * q1 + c1 * q4 + c2 * q7; e[8] = a0 * q2 + a1 * q5 + a2 * q8; e[9] = b0 * q2 + b1 * q5 + b2 * q8; e[10] = c0 * q2 + c1 * q5 + c2 * q8; e[12] = m[i3]; e[13] = m[i3 + 1]; e[14] = m[i3 + 2]; b.matrixWorldNeedsUpdate = true; }
   }
 }
-const DOWN = new Vector3(0, -1, 0);
-/** scratch frame; basis() turns three orthonormal columns into a quaternion */
-const FR = { d: new Vector3(), q: new Quaternion(), basis(a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) { // columns (a,b,c) (d,e,f) (g,h,i)
-  const t = a + e + i, q = this.q; if (t > 0) { const s = 0.5 / Math.sqrt(t + 1); q.set((f - h) * s, (g - c) * s, (b - d) * s, 0.25 / s); } else if (a > e && a > i) { const s = 2 * Math.sqrt(1 + a - e - i); q.set(0.25 * s, (d + b) / s, (g + c) / s, (f - h) / s); } else if (e > i) { const s = 2 * Math.sqrt(1 + e - a - i); q.set((d + b) / s, 0.25 * s, (h + f) / s, (g - c) / s); } else { const s = 2 * Math.sqrt(1 + i - a - e); q.set((g + c) / s, (h + f) / s, 0.25 * s, (b - d) / s); } q.normalize(); } };
+const VB = new Vector3(); let FM = D64(0);
+
+/** Everything one character wears, with level of detail: full rate close by, half rate from `near`, carried rigidly by the body beyond `far`, nothing outside the picture. */
+export class ClothSet {
+  /** metres from the camera */ static near = 9; static far = 16; /** false: always simulate (close-up tools) */ static lod = true; /** points per step at full rate before the next characters drop to half */ static budget = 1150;
+  private static now = -1; private static spent = 0; private tier = -1; private tick = 0; private acc = 0; private n: number;
+  constructor(public list: Cloth[]) { this.n = list.reduce((s, c) => s + c.n, 0); }
+  reset() { for (const c of this.list) c.reset(); this.tier = -1; }
+  /** gone: dissolved or otherwise not worth moving */
+  update(dt: number, a: Actor, gone = false) {
+    if (!Cloth.enabled || !this.list.length) return; const was = this.tier, own = a.team === 'player'; let t = gone ? 3 : own || !ClothSet.lod ? 0 : this.want(a, was); this.tick++;
+    if (a.game.time !== ClothSet.now) { ClothSet.now = a.game.time; ClothSet.spent = 0; } if (t === 0 && !own) { if (ClothSet.spent + this.n > ClothSet.budget && ClothSet.lod) t = 1; } if (t === 0) ClothSet.spent += this.n; this.tier = t;
+    if (was < 0) { for (const c of this.list) t < 2 ? c.update(dt, a.pos, a.yaw, a.scale) : c.follow(a.pos, a.yaw, a.scale); return; } // first sight
+    if (t === 3) return; if (t === 2) { if (was !== 2 || (this.tick & 3) === 0) for (const c of this.list) c.follow(a.pos, a.yaw, a.scale); return; }
+    if (was >= 3) for (const c of this.list) c.wake(a.pos, a.yaw, a.scale); this.acc += dt; if (t === 1 && was === 1 && this.tick & 1) return; const d = this.acc; this.acc = 0; for (const c of this.list) c.update(d, a.pos, a.yaw, a.scale);
+  }
+  private want(a: Actor, was: number) {
+    if (a.state === 'sleep') return 3; const c = a.game.cam.cam, e = c.matrixWorld.elements, R = 1.7 * a.scale, dx = a.pos.x - e[12], dy = a.pos.y + 0.9 * a.scale - e[13], dz = a.pos.z - e[14], d = Math.sqrt(dx * dx + dy * dy + dz * dz); if (d > 60) return 3;
+    const z = -(dx * e[8] + dy * e[9] + dz * e[10]), ty = Math.tan((c.fov * Math.PI) / 360), tx = ty * c.aspect; if (d > R * 1.5 && (z < -R || Math.abs(dx * e[0] + dy * e[1] + dz * e[2]) > z * tx + R * Math.sqrt(1 + tx * tx) || Math.abs(dx * e[4] + dy * e[5] + dz * e[6]) > z * ty + R * Math.sqrt(1 + ty * ty))) return 3;
+    const s = (k: number) => (was >= 0 && was < k ? 0.8 : -0.4); return d > ClothSet.far + s(2) ? 2 : d > ClothSet.near + s(1) ? 1 : 0;
+  }
+}

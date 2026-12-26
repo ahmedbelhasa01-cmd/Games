@@ -49,7 +49,7 @@ class Suit:
         q = merge(shell(np.asarray(P, float), thick, mat, closed, inner)); o = obj_from(name, *q); cleanup(o, 1e-5)
         if not inner: outward(o, np.asarray(P).reshape(-1, 3).mean(0) if closed else [0, .02, np.asarray(P)[..., 2].mean()])
         return s.add(o, w, sm, angle)
-    def cloth(s, g, reach, o=None, rr=None, cc=None, mat=1, src=None):
+    def cloth(s, g, reach, o=None, rr=None, cc=None, mat=1, src=None, **kw):
         """bind a mesh to a Grid of cloth bones; without o the grid itself becomes the mesh"""
         own = o is None
         if own: o = grid_mesh(g.prefix, g.P, mat, g.loop); rr, cc = attr_rc(o)
@@ -57,12 +57,12 @@ class Suit:
         for v in range(len(I)):
             for k in range(4):
                 if W[v, k] > 1e-3: gs[I[v, k]].add([v], float(W[v, k]), 'ADD')
-        s.cb += names; s.cp += list(g.ctrl.reshape(-1, 3)); s.specs.append(g.spec(src or s.src, reach)); smooth(o, 60); s.objs.append(o); return o
+        s.cb += names; s.cp += list(g.ctrl.reshape(-1, 3)); s.specs.append(g.spec(src or s.src, reach, **kw)); smooth(o, 60); s.objs.append(o); return o
     def rigid_cloth(s, o, prefix, i): o.vertex_groups.clear(); o.vertex_groups.new(name=f'{prefix}_{i}').add(list(range(len(o.data.vertices))), 1.0, 'REPLACE'); smooth(o, 40); s.objs.append(o); return o
     def unwrap(s, o): (o.data.uv_layers.new(name='UVMap') if not o.data.uv_layers else None); select([o]); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(); bpy.ops.object.mode_set(mode='OBJECT')
     def coif(s, mat, n=420, z=1.47):
         """dark filler under hoods and helms, from the mannequin's head"""
-        hd = duplicate(s.man, 'coif'); keep_faces(hd, lambda c: c[:, 2] > z); set_mat(hd, mat); decimate(hd, n); s.unwrap(hd); smooth(hd); s.objs.append(hd); return hd
+        hd = duplicate(s.man, 'coif'); v = verts(hd); c = jp('head') + [0, .006, .10]; k = .84 + .16 * sstep(-.07, -.12, v[:, 2] - c[2]); set_verts(hd, c + (v - c) * k[:, None]); keep_faces(hd, lambda c: c[:, 2] > z); set_mat(hd, mat); decimate(hd, n); s.unwrap(hd); smooth(hd); s.objs.append(hd); return hd
     def torso(s): m = duplicate(s.man, 'torso'); W = weight_matrix(m, BONES); a = sum(W[:, i] for i, n in enumerate(BONES) if any(k in n for k in ('arm', 'hand', 'index', 'middle', 'ring', 'pinky', 'thumb'))); bm = bmesh.new(); bm.from_mesh(m.data); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[v for v in bm.verts if a[v.index] > 0.75], context='VERTS'); bm.to_mesh(m.data); bm.free(); m.hide_render = True; return m
     def wrap(s, tree, a, b, t0, t1, turns, w, seed, mat, cross=False, off=0.0025, thick=0.0026, seg=12): A, B = jp(a), jp(b); return s.mesh(spiral(tree, A + (B - A) * t0, A + (B - A) * t1, turns, w, off, thick, seg, seed=seed, cross=cross), mat, None, 'wrap', 1)
     def panel(s, tree, pre, xs, front, z, L, mat, amp=.010, seed=0, cols=5, rows=6, flare=.03, off=.018, yc=.03, drop=.10, fine=(17, 13), pleats=2.4, reach=None, hem_=None, **kw):

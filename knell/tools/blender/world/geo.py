@@ -18,7 +18,7 @@ class Buf:
     def get(s): return np.concatenate(s.P), nrm(np.concatenate(s.N)), np.concatenate(s.U), np.concatenate(s.C), np.concatenate(s.F)
 class World:
     """one buffer per (area, material); C holds (random, face) and the baker fills the rest"""
-    def __init__(s, seed=1): s.b = {}; s.r = rng(seed); s.hx = {}; s.area = 'A'; s.proxy = Buf(); s.inst = {}; s.cs = {}; s.course = False; s.losses = []; s.col = []
+    def __init__(s, seed=1): s.b = {}; s.r = rng(seed); s.hx = {}; s.area = 'A'; s.proxy = Buf(); s.inst = {}; s.cs = {}; s.course = False; s.losses = []; s.col = []; s.ground = None
     def buf(s, mat, area=None):
         mat = mat + '*' if mat in ('ashlar', 'rock') and not s.course else mat
         return s.b.setdefault((area or s.area, mat), Buf())
@@ -121,9 +121,15 @@ class World:
         path = np.asarray(path, float); up = nrm(np.broadcast_to(np.asarray(up, float), path.shape)); d = np.linalg.norm(np.diff(path, axis=0), axis=1); L = np.concatenate([[0], np.cumsum(d)]); tot = L[-1]; nst = max(1, int(round(tot / joint))); prof = np.asarray(prof, float); k = len(prof); cut = np.linspace(0, tot, nst + 1); cut[1:-1] += s.r.uniform(-0.12, 0.12, max(0, nst - 1)) * joint
         at = lambda x: np.stack([np.interp(x, L, path[:, a]) for a in range(3)], -1); upat = lambda x: nrm(np.stack([np.interp(x, L, up[:, a]) for a in range(3)], -1)); cen = prof.mean(0); tan = lambda x: nrm(at(min(tot, x + 0.02)) - at(max(0, x - 0.02)))
         pn = np.roll(prof, -1, 0) - np.roll(prof, 1, 0); pn = nrm(np.stack([pn[:, 1], -pn[:, 0]], -1)); a2 = np.sum(prof[:, 0] * np.roll(prof[:, 1], -1) - np.roll(prof[:, 0], -1) * prof[:, 1]); pn = pn * (1 if a2 > 0 else -1); pl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.roll(prof, -1, 0) - prof, axis=1))]); curv = 1 if joint <= .5 else 2; til = TILE.get(mat.strip('*'), 2); kp = lambda i: keep is None or (0 <= i < nst and keep((cut[i] + cut[i + 1]) / 2 / tot)); B = s.buf(mat, area)
+        solid_ = mat == 'ashlar'; lo_, hi_ = prof.min(0), prof.max(0); w_ = hi_ - lo_; qd = np.array([(lo_[0] + .16 * w_[0], cen[1] - .30 * w_[1]), (hi_[0] - .08 * w_[0], cen[1] - .36 * w_[1]), (lo_[0] + .16 * w_[0], cen[1] + .30 * w_[1]), (hi_[0] - .08 * w_[0], cen[1] + .36 * w_[1])])
+        if solid_: s.course = True; B = s.buf(mat, area)
         for i in range(nst):
             a, b = cut[i], cut[i + 1]
             if not kp(i): continue
+            if solid_:                                                                 # a plain bar inside the moulding throws its shadow
+                bar = []
+                for x in (a, b): t = tan(x); u = upat(x); u = nrm(u - t * np.dot(u, t)); v = np.cross(t, u); bar.append(at(x) + qd[:, :1] * u + qd[:, 1:] * v)
+                proxybox(s, np.stack([bar[0][0], bar[0][1], bar[0][2], bar[0][3], bar[1][0], bar[1][1], bar[1][2], bar[1][3]]), area)
             free0 = caps and (i == 0 or not kp(i - 1)); free1 = caps and (i == nst - 1 or not kp(i + 1)); g = min(gap, (b - a) * 0.2); xs = [a, a + g] + list(np.linspace(a + g, b - g, curv + 1)[1:-1]) + [b - g, b]; J = s.r.normal(0, jit, 2); rg, ng, uv = [], [], []; uo = s.r.random(2)
             for q, x in enumerate(xs):
                 t = tan(x); u = upat(x); u = nrm(u - t * np.dot(u, t)); v = np.cross(t, u); ins = 0.8 if q in (0, len(xs) - 1) else 0.0; pr = prof - pn * gap * ins; rg.append(at(x) + (pr[:, :1] + J[0]) * u + (pr[:, 1:] + J[1]) * v); ng.append(pn[:, :1] * u + pn[:, 1:] * v + (0 if not ins else (-1 if q == 0 else 1) * 0.9 * t)); uv.append(np.stack([pl / til, np.full(k + 1, x / til)], -1) + uo)
@@ -137,6 +143,7 @@ class World:
                 R_ = G[q][:k]; c = R_.mean(0); t = tan(xs[q]) * sg; P = np.concatenate([[c + t * s.r.uniform(-0.01, 0.03)], R_ + s.r.normal(0, 0.010, (k, 1)) * t]); F2 = np.array([(0, 1 + z, 1 + (z + 1) % k) for z in range(k)]); g2 = facenorm(P, F2)[0]
                 if np.dot(g2, t) < 0: F2 = F2[:, ::-1]
                 B.add(P, np.tile(t, (k + 1, 1)), np.concatenate([[cen], prof]) / til + uo, (rn, 0.8), F2)
+        s.course = False
     def lathe(s, pos, prof, m=24, mat='bronze', area=None, R=None, rad=None, rnd=None, face=1.0, flip=False, arc=(0, 2 * math.pi), split=()):
         """prof: (r, y) list bottom to top outside; rad(theta, y) multiplies the radius; split: ring indices with a hard edge"""
         prof = np.asarray(prof, float); full = abs(arc[1] - arc[0] - 2 * math.pi) < 1e-6; th = np.linspace(arc[0], arc[1], m + (0 if full else 1), endpoint=not full); seg = []; st = 0
@@ -195,6 +202,9 @@ def wall(W, p0, p1, y0, top, th=0.9, openings=(), seed=0, course=(0.27, 0.40), l
     """two leaves of individually set stones with a rubble core. top: function s -> y (or number). openings: dict(s, half, y0, spring, apex[, ring]). holes(s,y)->bool removes stones. face 0 looks to the left of p0->p1 seen from above (+x,+z right-handed), face 1 the other way"""
     r = rng(1000 + seed); q = W.cs.get(W.area, 1.0) if course[1] <= .45 else 1.0; course = (course[0] * q, course[1] * q); length = (length[0] * q, length[1] * q); p0 = np.array(p0, float); p1 = np.array(p1, float); L = np.linalg.norm(p1 - p0); d = (p1 - p0) / L; nx = np.array([-d[1], d[0]]); top = top if callable(top) else (lambda s, t=top: t); ymax = max(top(s) for s in np.linspace(0, L, 60)) + 0.5; ys = [y0]
     while ys[-1] < ymax: ys.append(ys[-1] + r.uniform(*course))
+    for o in openings:                                                                # sills sit on a full course
+        if o['y0'] > y0 + .15: k = int(np.argmin(np.abs(np.array(ys) - o['y0']))); ys[k] = o['y0']
+    ys = sorted(set(ys))
     def blocked(ya, yb):
         ym = (ya + yb) / 2; iv = []
         for o in openings:
@@ -256,6 +266,9 @@ def wall(W, p0, p1, y0, top, th=0.9, openings=(), seed=0, course=(0.27, 0.40), l
                 if a < 0.01 and not ends[0]: la = False
                 if b > L - 0.01 and not ends[1]: lb = False
                 fr = bool(faces[fc]) or up
+                if W.ground is not None:
+                    m_ = (a + b) / 2; g_ = max(W.ground(W.area, *(p0 + d * v_ + n * (half + .22))) for v_ in (a, b))
+                    if yb < g_ - .10: continue
                 if not (fr or up or dn or la or lb): continue
                 edge = up or dn or la or lb; dp = r.normal(0, out) + (0.022 if r.random() < 0.06 else 0) - (0.03 if r.random() < 0.05 else 0); loose = up and r.random() < 0.5; back = half - 0.02 if edge else 0.16; y_1 = yb - (r.uniform(0, 0.06) if up else 0); K = []
                 for i in range(8):
@@ -291,12 +304,11 @@ def wall(W, p0, p1, y0, top, th=0.9, openings=(), seed=0, course=(0.27, 0.40), l
             live = nxt
         for (a_, b_, c0, c1), lo in live.items(): corebox(W, p0, d, nx, a_, b_, lo, ys[-1] - .05, -(th / 2 - .05) if c1 else -.02, th / 2 - .05 if c0 else .02, area)
     if core:
-        for s_ in np.arange(0.15, L - 0.1, 0.24):
-            t = top(s_); j = int(np.searchsorted(ys, t + 0.12)) - 1
-            if j < 1 or any(o['s'] - o['half'] - .1 < s_ < o['s'] + o['half'] + .1 and t < o['apex'] + .2 for o in openings): continue
-            yy = ys[max(1, j)] - 0.06
-            if holes and holes(s_, yy): continue
-            for _ in range(2): z_ = r.uniform(-0.5, 0.5) * (th - 0.35); h = r.uniform(0.07, 0.16); W.box((p0[0] + d[0] * (s_ + r.uniform(-.1, .1)) + nx[0] * z_, yy + r.uniform(-0.06, 0.07), p0[1] + d[1] * s_ + nx[1] * z_), (h, h * r.uniform(.5, .9), h * r.uniform(.6, 1)), w=0.04, R=rotY(r.uniform(0, 3)) @ rotX(r.normal(0, .3)), mat='rock', jit=0.018, area=area)
+        for s_ in np.arange(0.2, L - 0.1, 0.42):
+            on = [j for j in range(len(ys) - 1) if any(x + .06 < s_ < y - .06 for R_ in (lay[0][j], lay[1][j]) for x, y in R_)]
+            if not on: continue
+            yy = ys[on[-1] + 1] - .05
+            for _ in range(1): z_ = r.uniform(-0.5, 0.5) * (th - 0.35); h = r.uniform(0.07, 0.16); W.box((p0[0] + d[0] * (s_ + r.uniform(-.1, .1)) + nx[0] * z_, yy + r.uniform(-0.06, 0.07), p0[1] + d[1] * s_ + nx[1] * z_), (h, h * r.uniform(.5, .9), h * r.uniform(.6, 1)), w=0.04, R=rotY(r.uniform(0, 3)) @ rotX(r.normal(0, .3)), mat='rock', jit=0.018, area=area)
     return ys
 _PF = np.array([(0, 2, 3), (0, 3, 1), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4), (2, 6, 7), (2, 7, 3), (0, 4, 6), (0, 6, 2), (1, 3, 7), (1, 7, 5)])
 def corebox(W, p0, d, nx, a, b, y0, y1, z0, z1, area=None): proxybox(W, [(p0[0] + d[0] * s_ + nx[0] * z_, y_, p0[1] + d[1] * s_ + nx[1] * z_) for z_ in (z0, z1) for y_ in (y0, y1) for s_ in (a, b)], area)
@@ -312,6 +324,7 @@ def pier_section(core, shafts, m=48):
 BASE = ((0, 0.105, .75), (.03, .133, .72), (.085, .125, .7), (.108, .09, .55), (.155, .055, .35), (.20, .075, .3), (.235, .068, .3), (.262, .015, .05), (.30, 0, 0))
 def pier(W, x, z, y0, ycap, core=0.36, shafts=None, m=40, drum=1.1, cap=True, base=True, broken=None, area=None, mat='ashlar', seed=0, capH=0.42, plinth=0.16, lean=(0, 0), capout=0.13, bs=1.0):
     """base mouldings, drums with real joints, bell capital with stiff-leaf lumps, abacus. broken: y where the shaft is snapped off"""
+    keep_ = W.course; W.course = mat == 'ashlar'
     r = rng(77 + seed); shafts = shafts if shafts is not None else [(k * math.pi / 4, core * (1.0 if k % 2 == 0 else 0.93), 0.13 if k % 2 == 0 else 0.085) for k in range(8)]
     th, R0 = pier_section(core, shafts, m); rings = []; sR = np.convolve(np.concatenate([R0[-4:], R0, R0[:4]]), np.ones(5) / 5, 'same')[4:-4]
     def ring(y, off=0.0, k=0.0, face=1.0, lump=0.0, ph=0.0): rr = R0 * (1 - k) + (sR.max() * 0.98) * k + off; rings.append((y, rr + lump * np.abs(np.cos((th - ph) * 4)) ** 2 if lump else rr, face))
@@ -331,6 +344,10 @@ def pier(W, x, z, y0, ycap, core=0.36, shafts=None, m=40, drum=1.1, cap=True, ba
     c = np.array([lx[-1], Y[-1], lz[-1]])
     if broken is not None: mid = c + (G[-1] - c) * 0.5; mid[:, 1] += r.uniform(-0.05, 0.12, m); P = np.concatenate([[c + [0, .06, 0]], mid, G[-1]]); F = np.array([(0, 1 + i, 1 + (i + 1) % m) for i in range(m)] + [(1 + i, 1 + m + i, 1 + m + (i + 1) % m) for i in range(m)] + [(1 + i, 1 + m + (i + 1) % m, 1 + (i + 1) % m) for i in range(m)]); W.buf('rock', area).add(P, facenorm(P, F), P[:, [0, 2]] / 2.5, (r.random(), 1.0), F)
     else: P = np.concatenate([[c], G[-1]]); F = np.array([(0, 1 + i, 1 + (i + 1) % m) for i in range(m)]); W.buf(mat, area).add(P, np.tile([0, 1., 0], (m + 1, 1)), P[:, [0, 2]] / til, (r.random(), 1.0), F)
+
+    if mat == 'ashlar':                                                                # eight-sided stand-in for the shadow
+        t8 = np.linspace(0, 2 * math.pi, 8, endpoint=False); r8 = np.full(8, float(R0.min()) * .97); yt = Y[-1] - .04; G8 = np.stack([np.stack([x + lean[0] * (y_ - y0) + r8 * np.sin(t8), np.full(8, y_), z + lean[1] * (y_ - y0) + r8 * np.cos(t8)], -1) for y_ in (y0, yt)]); W.surf(G8, 'core', area, close=True)
+    W.course = keep_
 
 # ---------------------------------------------------------------- floors
 def clip(poly, a, b, c):

@@ -36,9 +36,12 @@ const COMP = /* glsl */`
 #include <common>
 #include <fog>
 ${PANO}${Z}
+bool bad( vec4 c ) { return any( isnan( c ) ) || any( isinf( c ) ); }
 uniform sampler2D tScene, tDepth, tAO, tSky; uniform mat4 cam; uniform vec2 tanh, aoPx; uniform vec4 disc; uniform vec3 discDir; uniform float aoOn, drift;
 void main() {
-  vec4 c = texelFetch( tScene, ivec2( gl_FragCoord.xy ), 0 ); float d = texelFetch( tDepth, ivec2( gl_FragCoord.xy ), 0 ).r; vec2 ndc = vUv * 2.0 - 1.0; vec3 v = vec3( ndc * tanh, -1.0 ); float vl = length( v ); vec3 dir = mat3( cam ) * ( v / vl ); float z = lin( d ); vec3 col;
+  vec4 c = texelFetch( tScene, ivec2( gl_FragCoord.xy ), 0 );
+  if ( bad( c ) ) { c = vec4( 0.0 ); float n = 0.0; for ( int i = 0; i < 4; i ++ ) { vec4 e = texelFetch( tScene, clamp( ivec2( gl_FragCoord.xy ) + ivec2( ( i & 1 ) * 2 - 1, ( i >> 1 ) * 2 - 1 ), ivec2( 0 ), textureSize( tScene, 0 ) - 1 ), 0 ); if ( ! bad( e ) ) { c += e; n ++; } } c = n > 0.0 ? c / n : vec4( 0.0, 0.0, 0.0, 1.0 ); } // one broken triangle must stay one pixel: temporal filter and bloom would spread it
+  float d = texelFetch( tDepth, ivec2( gl_FragCoord.xy ), 0 ).r; vec2 ndc = vUv * 2.0 - 1.0; vec3 v = vec3( ndc * tanh, -1.0 ); float vl = length( v ); vec3 dir = mat3( cam ) * ( v / vl ); float z = lin( d ); vec3 col;
   // the grid is coarse: half a cell of noise hides what is left of it
   vec2 j = vec2( kIGN( gl_FragCoord.xy + 5.588238 * K_FRAME ), kIGN( gl_FragCoord.yx + 31.7 + 5.588238 * K_FRAME ) ) - 0.5; vec4 f = kFogRaw( vUv + j / K_FROX.xy * 0.9, min( z, K_FROXD.w ) );
   if ( d >= 1.0 ) {
@@ -70,11 +73,11 @@ void main() {
   float dz = 1e9; ivec2 hp = ivec2( uv / px ); for ( int i = 0; i < 5; i ++ ) { ivec2 e = clamp( hp + ( i == 4 ? ivec2( 0 ) : ivec2( ( i & 1 ) * 2 - 1, ( i >> 1 ) * 2 - 1 ) ), ivec2( 0 ), M ); dz = min( dz, abs( texelFetch( tHist, e, 0 ).a - ze ) ); }
   float lost = smoothstep( 0.03, 0.08, dz / ze );
   float mv = length( ( vUv - uv ) / px ); float al = mix( 0.07, 0.16, clamp( mv / 24.0, 0.0, 1.0 ) ); if ( dyn > 0.5 ) al = max( al, 0.12 ); al = mix( al, 1.0, lost );
-  o = vec4( dec( mix( h, c, al ) ), z );
+  vec3 r = dec( mix( h, c, al ) ); o = vec4( any( isnan( r ) ) ? dec( c ) : r, z );
 }`;
 const DOWN = /* glsl */`
 uniform sampler2D t; uniform vec2 px; uniform vec4 th; // knee start, knee width, on, clamp
-vec3 f( vec2 q ) { return min( textureLod( t, vUv + q * px, 0.0 ).rgb, vec3( th.w ) ); }
+vec3 f( vec2 q ) { vec3 c = textureLod( t, vUv + q * px, 0.0 ).rgb; return any( isnan( c ) ) ? vec3( 0.0 ) : min( c, vec3( th.w ) ); }
 vec3 k( vec3 c ) { float l = max( c.r, max( c.g, c.b ) ); return c * mix( 1.0, smoothstep( th.x, th.x + th.y, l ) * max( l - th.x, 0.0 ) / max( l, 1e-3 ), th.z ) ; }
 void main() { vec3 a = f( vec2( -1, -1 ) ), b = f( vec2( 1, -1 ) ), c = f( vec2( -1, 1 ) ), d = f( vec2( 1, 1 ) ), e = f( vec2( 0 ) );
   vec3 s = ( a + b + c + d ) * 0.125; s += ( f( vec2( -2, -2 ) ) + f( vec2( 2, -2 ) ) + f( vec2( -2, 2 ) ) + f( vec2( 2, 2 ) ) ) * 0.03125 + ( f( vec2( 0, -2 ) ) + f( vec2( -2, 0 ) ) + f( vec2( 2, 0 ) ) + f( vec2( 0, 2 ) ) ) * 0.0625 + e * 0.125; o = vec4( k( s ), 1.0 ); }`;

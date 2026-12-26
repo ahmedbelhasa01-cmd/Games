@@ -60,7 +60,7 @@ def chunks():
             d = boxd(p, (0, 0, 0), sq, 0.03)
             for n, o in pl: d = smax(d, (p @ n) - o + 0.035 * n3(p, 2.2, i), 0.03)
             return d + 0.016 * n3(p, 4.5, i + 3) + 0.007 * n3(p, 10, i + 5)
-        out.append(solid(f'chunk{i}', f, (-.6, -.6, -.6), (.6, .6, .6), 0.035, 84 if i < 6 else 150, 'rock' if i % 3 else 'ashlar', key=str((pl, sq.tolist()))))
+        out.append(solid(f'chunk{i}', f, (-.6, -.6, -.6), (.6, .6, .6), 0.035, 54 if i < 6 else 100, 'rock' if i % 3 else 'ashlar', key=str((pl, sq.tolist()))))
     return out
 def headstone(i):
     r = np.random.default_rng(300 + i); kind = i % 6; w = r.uniform(.27, .36); h = r.uniform(.95, 1.35) if kind != 4 else 1.4; t = r.uniform(.065, .09); br = r.uniform(.45, .8) if i in (5, 8, 10) else None; tilt = r.uniform(-.6, .6); r2 = r.random(3)

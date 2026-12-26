@@ -39,7 +39,7 @@ def chunk(P, F, size):
 def merge_small(cs, least):
     cs = sorted(cs, key=lambda c: -len(c[1])); return cs
 WUV = ('silt', 'cliff', 'ember')                                                            # these take world-space UVs in the shader
-CHUNK = dict(A=0, B=15, C=0, D=0, E=0, F=26, G=0, T=60, belfry=0, far=0)
+CHUNK = dict(B=30)
 def local_floor(area, x, y, z, H, hA, fstair):
     from dims import hB
     if area == 'A': return np.where(z > 7, -.1, hA(x, z)) * 0
@@ -50,8 +50,30 @@ def local_floor(area, x, y, z, H, hA, fstair):
     if area == 'F': return np.where((np.abs(x) < 5.4) & (y > fstair(z) - .3), fstair(z), H(x, z))
     if area in ('G', 'belfry'): return np.where(y > 5, 5.9, H(x, z))
     return H(x, z)
+def clean(p, name):
+    """(P,N,U,C,F) without zero-area triangles, unused vertices or unusable normals; a zero normal turns into NaN on the GPU and shows as a black disc"""
+    P, N, U, C, F = p; g = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]); a = np.linalg.norm(g, axis=1); F = F[a > 2e-8]; g = g[a > 2e-8]; u, i = np.unique(F, return_inverse=True); F = i.reshape(-1, 3); P, N, U, C = P[u], N[u].copy(), U[u], C[u]
+    acc = np.zeros_like(P); [np.add.at(acc, F[:, k], g) for k in range(3)]; ln = np.linalg.norm(N, axis=1); bad = ~np.isfinite(N).all(1) | (ln < .5); N[bad] = acc[bad]; ln = np.linalg.norm(N, axis=1); z = ~(ln > 1e-12); N[z] = [0, 1, 0]; N = N / np.linalg.norm(N, axis=1, keepdims=True)
+    assert np.isfinite(P).all() and np.isfinite(U).all() and np.isfinite(C).all(), name; assert np.isfinite(N).all() and np.abs(np.linalg.norm(N, axis=1) - 1).max() < 1e-6, name; return P, N, U, C, F
+# room sets: what lies inside these boxes is exported apart (area name + i), so level.ts can drop it when no wall opening shows it
+ROOM = dict(A=(-4.68, 4.68, -8.15, 6.0, -2, 8.0), B=(-11.12, 11.12, 7.05, 33.95, -4, .9), C=(15.88, 34.12, 18.88, 37.12, -7, .5), D=(15.38, 34.62, 39.88, 66.12, -7, 6.15))
+def rooms(keys, parts):
+    K, Q = [], []
+    for (area, mat), p in zip(keys, parts):
+        P, N, U, C, F = p; b = ROOM.get(area)
+        if area == 'G' and mat in ('flag', 'ember'): K.append(('Gi', mat)); Q.append(p); continue
+        if area == 'F':                                                                # the lower stair hides behind the gate wall until one is through
+            i = P[F].mean(1)[:, 2] < 78
+            for f, nm in ((F[i], 'Fi'), (F[~i], 'F')):
+                if len(f): u, v = np.unique(f, return_inverse=True); K.append((nm, mat)); Q.append((P[u], N[u], U[u], C[u], v.reshape(-1, 3)))
+            continue
+        if b is None: K.append((area, mat)); Q.append(p); continue
+        c = P[F].mean(1); i = (c[:, 0] > b[0]) & (c[:, 0] < b[1]) & (c[:, 2] > b[2]) & (c[:, 2] < b[3]) & (c[:, 1] > b[4]) & (c[:, 1] < b[5])
+        for f, nm in ((F[i], area + 'i'), (F[~i], area)):
+            if len(f): u, v = np.unique(f, return_inverse=True); K.append((nm, mat)); Q.append((P[u], N[u], U[u], C[u], v.reshape(-1, 3)))
+    return K, Q
 def finish(W, sel, raw, out, H, hA, fstair, extra):
-    keys = [k for k in W.b if k[1] != 'core']; cores = [(k[0], W.b[k].get()) for k in W.b if k[1] == 'core']; parts = [W.b[k].get() for k in keys]; off = np.cumsum([0] + [len(p[0]) for p in parts]); P = np.concatenate([p[0] for p in parts]); N = np.concatenate([p[1] for p in parts]); F = np.concatenate([p[4] + o for p, o in zip(parts, off)]); tot = {}
+    keys = [k for k in W.b if k[1] != 'core']; cores = [(k[0], clean(W.b[k].get(), k)) for k in W.b if k[1] == 'core']; keys, parts = rooms(keys, [clean(W.b[k].get(), k) for k in keys]); off = np.cumsum([0] + [len(p[0]) for p in parts]); P = np.concatenate([p[0] for p in parts]); N = np.concatenate([p[1] for p in parts]); F = np.concatenate([p[4] + o for p, o in zip(parts, off)]); tot = {}
     for k, p in zip(keys, parts): tot[k[0]] = tot.get(k[0], 0) + len(p[4]); 
     print('tris per area', tot, 'total', len(F)); bymat = {}
     for k, p in zip(keys, parts): bymat[k[1]] = bymat.get(k[1], 0) + len(p[4])
@@ -60,10 +82,10 @@ def finish(W, sel, raw, out, H, hA, fstair, extra):
     ao = np.ones(len(P)) if os.environ.get('NOAO') else bake_ao(P, N, F, [(c[0], c[4]) for _, c in cores], 2.4, int(os.environ.get('SPP', 24)))
     files = {}; 
     for i, (k, p) in enumerate(zip(keys, parts)):
-        area, mat = k; g = files.setdefault('far' if area in ('far', 'T') else 'belfry' if area == 'belfry' else area, Glb()); a = ao[off[i]:off[i + 1]]; fl = local_floor(area, p[0][:, 0], p[0][:, 1], p[0][:, 2], H, hA, fstair); C = np.stack([a, np.clip((p[0][:, 1] - fl) / 2.55, 0, 1), p[3][:, 0], p[3][:, 1]], -1); U = p[2] * (0 if mat in WUV else 1)
-        for j, (u, f) in enumerate(chunk(p[0], p[4], CHUNK.get(area, 0))):
-            uu = U[u]; uu = uu - np.floor(uu.min(0)) if uu.min() < -UVO or uu.max() > UVS - UVO - .01 else uu; assert mat in WUV or (uu.min() >= -UVO and uu.max() <= UVS - UVO + .5), (k, uu.min(), uu.max()); g.mesh(f'{area}|{mat}|{j}', mat, p[0][u], f, p[1][u], None if mat in WUV else (uu + UVO) / UVS, C[u])
-    for area, c in cores: g = files.setdefault('far' if area in ('far', 'T') else area, Glb()); [g.mesh(f'{area}|core|{j}', 'core', c[0][u], f) for j, (u, f) in enumerate(chunk(c[0], c[4], CHUNK.get(area, 0)))]
+        name, mat = k; area = name if name in ('far', 'belfry') else name[0]; g = files.setdefault('far' if area in ('far', 'T') else 'belfry' if area == 'belfry' else area, Glb()); a = ao[off[i]:off[i + 1]]; fl = local_floor(area, p[0][:, 0], p[0][:, 1], p[0][:, 2], H, hA, fstair); C = np.stack([a, np.clip((p[0][:, 1] - fl) / 2.55, 0, 1), p[3][:, 0], p[3][:, 1]], -1); U = p[2] * (0 if mat in WUV else 1)
+        for j, (u, f) in enumerate(chunk(p[0], p[4], CHUNK.get(name[0], 0) if name not in ('belfry', 'far') else 0)):
+            uu = U[u]; uu = uu - np.floor(uu.min(0)) if uu.min() < -UVO or uu.max() > UVS - UVO - .01 else uu; assert mat in WUV or (uu.min() >= -UVO and uu.max() <= UVS - UVO + .5), (k, uu.min(), uu.max()); g.mesh(f'{name}|{mat}|{j}', mat, p[0][u], f, p[1][u], None if mat in WUV else (uu + UVO) / UVS, C[u])
+    for area, c in cores: g = files.setdefault('far' if area in ('far', 'T') else area, Glb()); [g.mesh(f'{area}c|core|{j}', 'core', c[0][u], f) for j, (u, f) in enumerate(chunk(c[0], c[4], CHUNK.get(area, 0)))]
     np.savez(f'{raw}/geo.npz', P=P.astype(np.float32), F=F, part=np.repeat(np.arange(len(parts)), [len(p[4]) for p in parts]), names=np.array(['|'.join(k) for k in keys]), CP=np.concatenate([c[0] for _, c in cores]).astype(np.float32), CF=np.concatenate([c[4] + o for (_, c), o in zip(cores, np.cumsum([0] + [len(c[0]) for _, c in cores]))]))
     args = []; names = []
     for n, g in files.items(): s = g.write(f'{raw}/{n}.glb'); args += [f'{raw}/{n}.glb', f'{out}/{n}.glb']; names.append(n)

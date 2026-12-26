@@ -126,8 +126,17 @@ export class Animator {
       if (!this.offTwist) this.offTwist = best.clone(); 
       const rel = hq.clone().invert().multiply(best); if (!this.offRel) this.offRel = rel.clone(); if (this.offRel.dot(rel) < 0) rel.set(-rel.x, -rel.y, -rel.z, -rel.w); this.offRel.slerp(rel, dt > 0 ? 1 - Math.exp(-14 * dt) : 1); // smooth in weapon space
       const fin = hq.clone().multiply(this.offRel); const wrist = gp.clone().sub(this.sockL.pos.clone().applyQuaternion(fin));
+      this.drawIn(wrist, hq, hp); // both hands must reach: bring the hilt to the short arm
       const el = new Vector3(0.55, -0.8, -0.25); rig.twoBone(rig.i('upperarm_l'), rig.i('lowerarm_l'), hl, wrist, this.offIK, el, fin);
     } else this.offRel = null;
+  }
+  /** when the left arm is too short for the handle, the shoulder reaches and the right hand draws the weapon in by the rest; the blade keeps its angle */
+  private drawIn(wrist: Vector3, hq: Quaternion, hp: Vector3) {
+    const rig = this.rig, ul = rig.i('upperarm_l'), ll = rig.i('lowerarm_l'), hl = rig.i('hand_l'), cl = rig.i('clavicle_l'), ur = rig.i('upperarm_r'), lr = rig.i('lowerarm_r'), hr = rig.i('hand_r'); const V = () => new Vector3();
+    const len = rig.pos(ul, V()).distanceTo(rig.pos(ll, V())) + rig.pos(ll, V()).distanceTo(rig.pos(hl, V())), max = len * 0.975, soft = 0.03; const over = () => { const e = wrist.distanceTo(rig.pos(ul, V())) - max; return e <= -soft ? 0 : e < soft ? (e + soft) ** 2 / (4 * soft) : e; };
+    let e = over(); if (e <= 1e-4) return; const c = rig.pos(cl, V()), arm = rig.pos(ul, V()).sub(c), q = new Quaternion().setFromUnitVectors(arm.clone().normalize(), wrist.clone().sub(c).normalize()); const ang = 2 * Math.acos(clamp(Math.abs(q.w), 0, 1)); if (ang > 1e-3) { rig.rotateModel(cl, new Quaternion().slerp(q.w < 0 ? new Quaternion(-q.x, -q.y, -q.z, -q.w) : q, Math.min(1, (0.42 * clamp01(e / 0.12)) / ang) * this.offIK)); rig.fkChain(cl); }
+    e = over(); if (e <= 1e-4) return; const d = rig.pos(ul, V()).sub(wrist).normalize().multiplyScalar(e * this.offIK); const s = rig.pos(ur, V()), el = rig.pos(lr, V()), to = hp.clone().add(d); const pole = el.sub(s.clone().add(hp).multiplyScalar(0.5)).addScaledVector(new Vector3(-0.55, -0.8, -0.25), 0.03).normalize();
+    rig.twoBone(ur, lr, hr, to, 1, pole, hq.clone()); const got = rig.pos(hr, V()).sub(hp); this.weaponPos.add(got); wrist.add(got);
   }
   gripLWBase = 0; private offTwist: Quaternion | null = null; private offRel: Quaternion | null = null;
 }

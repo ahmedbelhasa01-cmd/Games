@@ -114,9 +114,12 @@ class Grid:
     def weights(s, rr, cc):
         """rr, cc: fine-grid coordinates of vertices -> indices and weights over control points"""
         y = np.asarray(rr, float) / (s.R - 1) * (s.rows - 1); x = np.asarray(cc, float) / s.C * s.cols if s.loop else np.asarray(cc, float) / (s.C - 1) * (s.cols - 1); y0 = np.clip(np.floor(y).astype(int), 0, s.rows - 2); fy = y - y0; x0 = np.floor(x).astype(int); x0 = x0 if s.loop else np.clip(x0, 0, s.cols - 2); fx = x - x0; x1 = (x0 + 1) % s.cols if s.loop else x0 + 1; x0 = x0 % s.cols; I = np.stack([y0 * s.cols + x0, y0 * s.cols + x1, (y0 + 1) * s.cols + x0, (y0 + 1) * s.cols + x1], 1); return I, np.stack([(1 - fy) * (1 - fx), (1 - fy) * fx, fy * (1 - fx), fy * fx], 1)
-    def spec(s, src, reach, smooth=True, maxb=4):
+    def spec(s, src, reach, smooth=0, remap=None, maxb=4):
         """cloth.ts spec: control points carried back to the T bind using body weights sampled at src objects"""
-        P = s.ctrl.reshape(-1, 3); t = obj_from('_c', P, []); W = transfer(t, src); delete(t); W = W.astype(float); order = np.argsort(-W, 1)[:, :maxb]; w = np.take_along_axis(W, order, 1); w[w < 0.02] = 0; w /= w.sum(1, keepdims=True); W2 = np.zeros_like(W); np.put_along_axis(W2, order, w, 1); T = unpose(P, W2); used = sorted(set(order[w > 0].tolist())); ix = {b: i for i, b in enumerate(used)}
+        P = s.ctrl.reshape(-1, 3); t = obj_from('_c', P, []); W = transfer(t, src); delete(t); W = W.astype(float)
+        for a, b in (remap or {}).items(): W[:, BI[b]] += W[:, BI[a]]; W[:, BI[a]] = 0
+        if smooth: Wg = W.reshape(s.rows, s.cols, -1); Wg = np.stack([ndi.gaussian_filter1d(Wg[i], smooth, 0, mode='wrap' if s.loop else 'nearest') for i in range(s.rows)]); W = ndi.gaussian_filter1d(Wg, .5, 0, mode='nearest').reshape(len(W), -1)
+        order = np.argsort(-W, 1)[:, :maxb]; w = np.take_along_axis(W, order, 1); w[w < 0.02] = 0; w /= w.sum(1, keepdims=True); W2 = np.zeros_like(W); np.put_along_axis(W2, order, w, 1); T = unpose(P, W2); used = sorted(set(order[w > 0].tolist())); ix = {b: i for i, b in enumerate(used)}
         R = np.array([[reach(i, j) for j in range(s.cols)] for i in range(s.rows)]).ravel(); f = lambda a, d=4: [round(float(x), d) for x in np.asarray(a).ravel()]; r = {'id': s.prefix, 'prefix': s.prefix, 'rows': s.rows, 'cols': s.cols, 'pos': f(T @ BL2GL.T), 'shape': f(P @ BL2GL.T), 'bones': [BONES[b] for b in used], 'skin': [ix.get(int(b), 0) if q > 0 else 0 for b, q in zip(order.ravel(), w.ravel())], 'weight': f(w), 'reach': f(R, 3)}
         if s.loop: r['loop'] = True
         for k, v in s.opt.items(): r[k] = f(np.array([[v(i, j) for j in range(s.cols)] for i in range(s.rows)]), 3) if callable(v) else v

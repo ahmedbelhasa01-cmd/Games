@@ -18,7 +18,7 @@ varying vec4 vD; varying vec3 vWP, vWN; varying vec2 vUvW;
 float wH( vec2 p ) { p = fract( p * vec2( 0.1031, 0.1030 ) ); p += dot( p, p.yx + 33.33 ); return fract( ( p.x + p.y ) * p.x ); }
 float wN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( wH( i ), wH( i + vec2( 1, 0 ) ), f.x ), mix( wH( i + vec2( 0, 1 ) ), wH( i + 1.0 ), f.x ), f.y ); }
 float wF( vec2 p ) { return wN( p ) * 0.55 + wN( p * 2.17 + 7.3 ) * 0.29 + wN( p * 4.7 + 3.1 ) * 0.16; }
-vec3 wBend( vec3 N, vec2 uv, vec3 t ) { vec3 q0 = dFdx( - vViewPosition ), q1 = dFdy( - vViewPosition ); vec2 s0 = dFdx( uv ), s1 = dFdy( uv ); vec3 a = cross( q1, N ), b = cross( N, q0 ), T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y; float d = max( dot( T, T ), dot( B, B ) ); float s = d == 0.0 ? 0.0 : inversesqrt( d ); return normalize( T * ( t.x * s ) + B * ( t.y * s ) + N * t.z ); }
+vec3 wBend( vec3 N, vec2 uv, vec3 t ) { vec3 q0 = dFdx( - vViewPosition ), q1 = dFdy( - vViewPosition ); vec2 s0 = dFdx( uv ), s1 = dFdy( uv ); vec3 a = cross( q1, N ), b = cross( N, q0 ), T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y; float d = max( dot( T, T ), dot( B, B ) ); float s = d < 1e-20 ? 0.0 : inversesqrt( d ); return normalize( T * ( t.x * s ) + B * ( t.y * s ) + N * max( t.z, 0.05 ) ); }
 vec3 wNor; float wRough, wMetal, wAo; vec3 wGlow; vec2 wUv; vec3 wUp;
 `;
 const BODY = /* glsl */`

@@ -26,8 +26,8 @@ def cym(sc, t, kind='crash', g=0.0):
     if kind == 'cresc': x = raw('susCymb1-cresc-Median*.wav'); e = np.sqrt(uniform_filter1d(mo(x) ** 2, S(.05))); k = int(np.argmax(e)); a = min(k, S(4)); sc.add('prc', fade(norm(x[k - a:k + S(4)], -12), .4, 2), t - a / SR, g, .3); return
     x = raw('susCymb1-hit_f_*.wav' if kind == 'crash' else 'gongHit_f.wav', int(sc.r.integers(2))); sc.add('prc', fade(norm(x[:S(7)], -13), .001, 3), t, g, .3 if kind == 'crash' else -.2)
 def bd(sc, t, v=.7, g=0.0): sc.add('prc', norm(hp(decay(s('bd_open', int(sc.r.integers(4)), False), 1.2), 45), -10 + 14 * np.log10(v)), t, g)
-def anvil(sc, t, g=0.0): x = s('anvil', int(sc.r.integers(3)), False); y = s('brake', int(sc.r.integers(5)), False); sc.add('prc', mix((norm(decay(speed(x, -7), 1.4), -14), 0, 0), (norm(decay(speed(y, -10), .8), -14), 0, -3)), t + sc.r.normal(0, .004), g, .22)
-def snare(sc, t, v=.5, g=0.0): x = raw(f'Snare2-HitSN_v{1 if v < .3 else 3 if v < .5 else 5 if v < .75 else 7}_*.wav', int(sc.r.integers(2))); sc.add('prc', norm(hp(speed(x, -3), 90), -16 + 20 * np.log10(v + .15)), t + sc.r.normal(0, .005), g, .12)
+def anvil(sc, t, g=0.0): x = s('anvil', int(sc.r.integers(3)), False); y = s('brake', int(sc.r.integers(5)), False); sc.add('prc', mix((norm(decay(speed(x, -7), 1.4), -11), 0, 0), (norm(decay(speed(y, -10), .8), -11), 0, -3)), t + sc.r.normal(0, .004), g, .22)
+def snare(sc, t, v=.5, g=0.0): x = raw(f'Snare2-HitSN_v{1 if v < .3 else 3 if v < .5 else 5 if v < .75 else 7}_*.wav', int(sc.r.integers(2))); sc.add('prc', norm(hp(speed(x, -3), 110), -11 + 20 * np.log10(v + .15)), t + sc.r.normal(0, .005), g, .12)
 SEND = {'str': -8, 'low': -13, 'brs': -8, 'org': -7, 'prc': -11, 'bel': -9, 'solo': -8}
 def room(wet=0.0, sec=4.2):
     def fx(b, x):
@@ -36,7 +36,7 @@ def room(wet=0.0, sec=4.2):
         if b == 'low': y = peq(hp(y, 48), 190, -2, .9)
         return y
     return fx
-def master(y): return shelf(peq(hp(y, 45), 230, -1.5, .7), 6500, 1.5)
+def master(y, air=3.5): return shelf(shelf(peq(hp(y, 45), 230, -1.5, .7), 2200, air * .7), 6000, air)
 # ---------------------------------------------------------------- harmony of the fight: sub bass, cello bass, three voices, drum
 LAM = [('D2', 'D3', ('A2', 'D3', 'F3'), 'D'), ('C#2', 'C#3', ('A2', 'C#3', 'E3'), 'A'), ('C2', 'C3', ('A2', 'C3', 'F3'), 'A'), ('B1', 'B2', ('B2', 'D3', 'G3'), 'D'), ('A#1', 'A#2', ('A#2', 'D3', 'F3'), 'D'), ('A1', 'A2', ('A2', 'C#3', 'E3'), 'A'), ('G1', 'G2', ('A#2', 'D3', 'G3'), 'G'), ('A1', 'A2', ('A2', 'C#3', 'G3'), 'A')]
 OST = [('D3', 'A3', 'D4', 'F4'), ('C#3', 'A3', 'E4', 'A3'), ('C3', 'A3', 'C4', 'F4'), ('B2', 'G3', 'D4', 'G4'), ('A#2', 'F3', 'A#3', 'D4'), ('A2', 'E3', 'A3', 'C#4'), ('G2', 'D3', 'A#3', 'D4'), ('A2', 'E3', 'G3', 'C#4')]
@@ -121,6 +121,7 @@ def title():
         if i >= 8: sc.n_('str', 'va', [c[2], c[3]], T(b), bar * 1.02, .4, -9, -.1, att=.5, rel=.9)
         if 8 <= i < 14: sc.n_('str', 'vn', up(c[3]), T(b), bar * 1.02, .3, -13, -.35, att=.6, rel=1)
     for b, f, g in ((0, .55, -4), (5, .3, -12), (10, .4, -9), (14, .4, -8), (15, .3, -13)): B(sc, 'bel', T(b), f, g, 11)
+    sc.n_('org', 'orq', ['D3', 'A3'], T(0, 1), 7 * q, .5, -13, 0, att=3, rel=1.2); sc.n_('low', 'cb', 'D2', T(0, 2), 6 * q, .35, -9, .15, att=2.5, rel=1, sw=[(0, -8), (.7, 0), (1, -4)]); sc.n_('str', 'vct', 'D3', T(1), 4 * q, .3, -17, .3, att=2.5, rel=.8)
     CEL = {2: [(1, 2, 'A2'), (3, 1, 'D3')], 3: [(0, 2, 'F3'), (2, 2, 'E3')], 4: [(0, 1.5, 'D3'), (1.5, .5, 'C3'), (2, 2, 'A#2')], 5: [(0, 3.5, 'A2')], 6: [(1, 2, 'A2'), (3, 1, 'D3')], 7: [(0, 2, 'F3'), (2, 1, 'G3'), (3, 1, 'A3')], 8: [(0, 1.5, 'A#3'), (1.5, .5, 'A3'), (2, 1, 'G3'), (3, 1, 'F3')], 9: [(0, 3.6, 'E3')], 14: [(0, 2, 'A2'), (2, 2, 'D3')], 15: [(0, 4, 'F3')], 16: [(0, 4.6, 'E3')]}
     for b, L in CEL.items():
         for a, d, n in L: sc.n_('solo', 'solo', n, T(b, a), d * q * 1.05, .5, 1, .18, rel=.5, att=.05, sw=[(0, -5), (.4, 0), (1, -6)] if d >= 2 else None)
@@ -130,12 +131,12 @@ def title():
     return sc
 def explore():
     sc = Score(120, 10, 9); soft = [(0, -14), (.45, 0), (1, -16)]
-    def ch(t, n, g=0.0): lo_ = midi(n) < 66; x = s('chime_D3' if lo_ else 'chime_D4', 0, False); sc.add('bel', fade(norm(decay(speed(x, r=hz(midi(n)) / (293.9 if lo_ else 587.5)), 7), -14), .003, 1), t, g, sc.r.uniform(-.4, .4))
+    def ch(t, n, g=0.0): lo_ = midi(n) < 66; x = s('chime_D3' if lo_ else 'chime_D4', 0, False); sc.add('bel', fade(norm(decay(speed(x, r=hz(midi(n)) / (293.9 if lo_ else 587.5)), 7), -23), .003, 1), t, g, sc.r.uniform(-.4, .4))
     sc.n_('low', 'cb', 'D2', 3, 12, .3, -2, .2, att=2, rel=4, sw=soft); sc.n_('low', 'vc', 'A2', 5.5, 10, .3, -8, .3, att=2, rel=4, sw=soft)
     for i, n in enumerate(('A3', 'D4', 'F4', 'E4')): ch(22 + 2.6 * i, n, -2 - i)
     for t, c, b in ((43, ('A#3', 'F4'), 'A#1'), (51, ('A3', 'E4'), 'A1'), (59, ('G3', 'D4'), 'G1')): sc.n_('str', 'va', list(c), t, 8.5, .3, -5, -.2, att=1.6, rel=2.5, sw=soft); sc.n_('low', 'cb', b, t + .4, 8, .25, -8, .2, att=1.6, rel=2.5, sw=soft)
-    for i, (n, d) in enumerate((('A3', 2.2), ('D4', 2.0), ('F4', 2.4), ('E4', 5.0))): sc.n_('solo', 'rec', n, 76 + (0, 2.3, 4.4, 6.9)[i], d, .5, -4, -.3, att=.18, rel=1.0, sw=[(0, -8), (.35, 0), (1, -12)])
-    sc.n_('org', 'orq', ['D3', 'A3'], 95, 11, .4, -12, 0, att=3, rel=5); sc.n_('low', 'cbt', 'D2', 96, 9, .3, -6, .2, att=2.5, rel=4, sw=soft); sc.add('prc', fade(norm(s('gong_p', 0, False)[:S(9)], -22), .02, 4), 97, 0, -.2); ch(108, 'E4', -8); ch(111.5, 'D4', -12)
+    for i, (n, d) in enumerate((('A3', 2.2), ('D4', 2.0), ('F4', 2.4), ('E4', 5.0))): sc.n_('solo', 'rec', n, 76 + (0, 2.3, 4.4, 6.9)[i], d, .5, -8, -.3, att=.18, rel=1.0, sw=[(0, -8), (.35, 0), (1, -12)])
+    sc.n_('org', 'orq', ['D3', 'A3'], 95, 11, .4, -16, 0, att=3, rel=5); sc.n_('low', 'cbt', 'D2', 96, 9, .3, -10, .2, att=2.5, rel=4, sw=soft); sc.add('prc', fade(norm(s('gong_p', 0, False)[:S(9)], -22), .02, 4), 97, 0, -.2); ch(108, 'E4', -8); ch(111.5, 'D4', -12)
     return sc
 def victory():
     q = 1.05; bar = 4 * q; sc = Score(8 * bar + 1, 12, 8); sc.loop = False; T = lambda b, bt=0: (b * 4 + bt) * q; B(sc, 'bel', 0, .9, 0, 12, .3); B(sc, 'bel', T(4), .7, -4, 12, .3); B(sc, 'bel', T(6), .9, 0, 13, .2)
@@ -163,5 +164,5 @@ def main(a):
         elif n in ('boss1', 'boss2'):
             bar, lo, hi = (boss1 if n == 'boss1' else boss2)(); A, H = master(lo.done(room())), master(hi.done(room())); g = db((-18.5 if n == 'boss1' else -17) - integ(A + H)); A, H = A * g, H * g; red = db(min(0, -1.6 - max(tp(A + H), tp(A), tp(H)))); A, H = A * red, H * red; say(n, A + H, f'base {integ(A):.1f} high {integ(H):.1f} headroom cut {todb(red):.1f}'); out(n + '_a', A, True, 128); out(n + '_b', H, True, 128); e = dict(stems=[f'music/{n}_a.ogg', f'music/{n}_b.ogg'], a=P_, b=round(P_ + len(A) / SR, 5), bar=round(bar, 5), g=0, loop=True)
             if n == 'boss2': L, sc = turn(); y = master(sc.done(room())); y *= db(-15 - loud(y, 1.5)); y = limit(fade(y[:S(L + 5)], .001, 2.5), -1.6); say('turn', y); out('turn', y, False, 128); e.update(intro='music/turn.ogg', introLen=round(L, 5))
-        else: v = n == 'victory'; y = fade(master((victory if v else death)().done(room(1))), .001, 3); y *= db((-18 if v else -20) - integ(y)); y = limit(y, -1.8); say(n, y); out(n, y, False, 128); e = dict(stems=[f'music/{n}.ogg'], a=0, b=0, bar=1, g=0, loop=False)
+        else: v = n == 'victory'; y = master((victory if v else death)().done(room(1))); y = fade(y[:S(38 if v else 13.5)], .001, 4); y *= db((-18 if v else -20) - integ(y)); y = limit(y, -1.8); say(n, y); out(n, y, False, 128); e = dict(stems=[f'music/{n}.ogg'], a=0, b=0, bar=1, g=0, loop=False)
         m = build.man(); m['music'][n] = e; build.save(m)

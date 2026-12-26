@@ -7,9 +7,9 @@ RAW = os.environ.get('RAW', '/tmp/claude-0/s/484355897696/scratchpad/world/raw')
 P_, _ = arch_pts(1.70, -.35, 1.66, 40); H0 = GATE['y'] if 'y' in GATE else -2.0
 topat = lambda x: float(np.interp(abs(x), P_[P_[:, 0] >= 0][:, 0][::-1] if P_[P_[:, 0] >= 0][0, 0] > P_[P_[:, 0] >= 0][-1, 0] else P_[P_[:, 0] >= 0][:, 0], P_[P_[:, 0] >= 0][:, 1][::-1] if P_[P_[:, 0] >= 0][0, 0] > P_[P_[:, 0] >= 0][-1, 0] else P_[P_[:, 0] >= 0][:, 1])) - H0
 for sd, nm in ((-1, 'leafL'), (1, 'leafR')):                                        # x measured from the hinge toward the middle; closed leaf lies in the xy plane
-    s = -sd; ed = np.linspace(0, 1.665, 8)
+    s = -sd; ed = np.linspace(0, 1.757, 8)
     for i in range(7):
-        a, b = ed[i] + .004, ed[i + 1] - .004; xm = 1.70 - (a + b) / 2; hh = topat(xm + (.06 if i < 6 else .0)) - .03; bot = .02 + (r.uniform(.0, .10) if r.random() < .5 else 0)
+        a, b = ed[i] + .0025, ed[i + 1] - .0025; xm = 1.76 - (a + b) / 2; hh = topat(max(0, xm - .02)) + .09; bot = .02 + (r.uniform(.0, .10) if r.random() < .5 else 0)
         plank(W, (s * (a + b) / 2, bot, r.normal(0, .004)), (s * (a + b) / 2, hh, r.normal(0, .004)), b - a, .075, (0, 0, 1), area=nm, jit=.003)
     for y, L in ((.42, 1.52), (1.42, 1.50), (2.35, 1.28)):
         for z in (.052, -.052): plank(W, (s * .0, y, z), (s * L, y + .01, z), .095, .018, (0, 0, 1), 'iron', nm, taper=.55)
@@ -22,7 +22,7 @@ for sd, nm in ((-1, 'leafL'), (1, 'leafR')):                                    
 plank(W, (-1.95, 0, 0), (1.95, 0, 0), .20, .17, (0, 1, 0), area='beam', jit=.008); [plank(W, (x - .05, 0, 0), (x + .05, 0, 0), .225, .195, (0, 1, 0), 'iron', 'beam') for x in (-1.6, -.55, .55, 1.6)]
 tube(W, [(1.30 + .10 * math.cos(t), .19 + .10 * math.sin(t), 0) for t in np.linspace(0, 2 * PI, 11)], .016, 5, 'iron', 'beam')
 chain(W, [(0, 0, 0), (0, -1.75, 0)], .085, area='pull'); tube(W, [(.085 * math.cos(t), -1.84 + .085 * math.sin(t), 0) for t in np.linspace(0, 2 * PI, 15)], .016, 6, 'iron', 'pull')
-W.flush(); g = X.Glb(); keys = list(W.b); parts = [W.b[k].get() for k in keys]; off = np.cumsum([0] + [len(p[0]) for p in parts]); sh = {'leafL': (-6, 0, 0), 'leafR': (0, 0, 0), 'beam': (0, 8, 0), 'pull': (9, 0, 0)}
+W.flush(); g = X.Glb(); keys = list(W.b); parts = [X.clean(W.b[k].get(), k) for k in keys]; off = np.cumsum([0] + [len(p[0]) for p in parts]); sh = {'leafL': (-6, 0, 0), 'leafR': (0, 0, 0), 'beam': (0, 8, 0), 'pull': (9, 0, 0)}
 P = np.concatenate([p[0] + np.array(sh[k[0]]) for k, p in zip(keys, parts)]); N = np.concatenate([p[1] for p in parts]); F = np.concatenate([p[4] + o for p, o in zip(parts, off)]); ao = X.bake_ao(P, N, F, [], .5, 24)
 for i, (k, p) in enumerate(zip(keys, parts)):
     U = p[2]; C = np.stack([ao[off[i]:off[i + 1]], np.clip(p[0][:, 1] / 2.55 if k[0][:4] == 'leaf' else 0 * p[0][:, 1] + .5, 0, 1), p[3][:, 0], p[3][:, 1]], -1); g.mesh(f'{k[0]}|{k[1]}|0', k[1], p[0], p[4], p[1], (U + X.UVO) / X.UVS, C)

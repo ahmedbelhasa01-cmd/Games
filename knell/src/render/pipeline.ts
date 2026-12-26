@@ -3,7 +3,7 @@ import type { Quality } from '../core/settings';
 import type { LightHandle, MoodId, PipelineApi } from '../game/contracts';
 import { clamp01, smooth } from '../core/math';
 import { G, patchChunks, setG, shared } from './chunks';
-import { Fog, MAX_LIGHTS, type FogArea } from './fog';
+import { DEEP, Fog, MAX_LIGHTS, type FogArea } from './fog';
 import { blend, flat, LOOKS, type Flat } from './moods';
 import { Screen, target } from './pass';
 import { Buffers, Post } from './post';
@@ -31,7 +31,7 @@ export class RenderPipeline implements PipelineApi {
   /** hand these to custom ShaderMaterials */ uniforms = shared; /** where the player is; the near shadow map then centres on it instead of on the camera */ focus: Vector3 | null = null; dynamicResolution: boolean;
   private scr: Screen; private q: Q = LITE; private sun: Sun; private fog: Fog; private sky: Sky; private vis: SkyVis; private post: Post; private vel = new Velocity(); private view = new Buffers(); private sheet = new Buffers(); private tiny = target(1, 1, { depth: true }); private rcam = new PerspectiveCamera(); private none = new PerspectiveCamera(); private size = new Vector2();
   private a: Flat; private b: Flat; private look: Flat = {}; private t = 1; private dur = 0; private painted = -1; private lit = -1; private time = 0; private frame = 0; private scaleNow = 1;
-  private eye = 1; private lamps: Lamp[] = []; private slots: PointLight[] = []; private lp = new Float32Array(MAX_LIGHTS * 4); private lc = new Float32Array(MAX_LIGHTS * 4); private ember = 0;
+  private eye = 1; private shade = [0, 0]; private lamps: Lamp[] = []; private slots: PointLight[] = []; private lp = new Float32Array(MAX_LIGHTS * 4); private lc = new Float32Array(MAX_LIGHTS * 4); private ember = 0;
   private seen = new WeakSet<Object3D>(); private actors = new WeakSet<Object3D>(); private still: { o: Mesh; s: number }[] = []; private fxCount = 0; private mats = new WeakSet<Material>(); private grow = false;
   private prevVP = new Matrix4(); private VP = new Matrix4(); private m4 = new Matrix4(); private camPos = new Vector3(); private camDir = new Vector3(); private camWas = new Vector3(); private hasHist = false; private hi = 0; private tmp = new Vector3(); private col = new Color();
   constructor(canvas: HTMLCanvasElement, public scene: Scene, private cam: PerspectiveCamera, private opts: PipeOpts = {}) {
@@ -98,9 +98,9 @@ export class RenderPipeline implements PipelineApi {
     const step = this.t >= 1 ? 1 : Math.floor(this.t * 5) / 5; if (force || this.lit !== step) { this.lit = step; this.sky.light(this.scene); }
   }
   private uniformsFor() {
-    const L = this.look, k = L.sunI[0]; setG(1, L.sun[0] * k, L.sun[1] * k, L.sun[2] * k, 0.013); setG(6, L.fill[0] * L.fillI[0], L.fill[1] * L.fillI[0], L.fill[2] * L.fillI[0], 26); setG(7, L.edge[0], L.dark[0], this.frame % 8, 0.3);
+    const L = this.look, k = L.sunI[0]; setG(1, L.sun[0] * k, L.sun[1] * k, L.sun[2] * k, 0.013); setG(6, L.fill[0] * L.fillI[0], L.fill[1] * L.fillI[0], L.fill[2] * L.fillI[0], 26); setG(7, L.edge[0], Math.max(L.dark[0], this.shade[0]), this.frame % 8, 0.3);
     setG(10, L.amb[0] * L.ambI[0], L.amb[1] * L.ambI[0], L.amb[2] * L.ambI[0], L.fogSun[0]); setG(17, L.back[0] * L.backI[0], L.back[1] * L.backI[0], L.back[2] * L.backI[0]); setG(12, L.g[0], 0.32, L.gMix[0], L.cap[0]); setG(21, L.fog[0], L.fogH[0], 0, L.pool[0]);
-    const e = L.ember[0] * (0.85 + 0.15 * Math.sin(this.time * 1.7) * Math.sin(this.time * 0.63)); this.ember = e; setG(22, 1.5 * e, 0.3 * e, 0.055 * e); G[23 * 4] = 0.02; G[23 * 4 + 1] = 0.62; setG(25, L.veil[0], L.fill[0] * L.sky[0], L.fill[1] * L.sky[0], L.fill[2] * L.sky[0]); const fo = this.focus && this.focus.distanceToSquared(this.camPos) < 400 ? this.focus : null; setG(24, fo?.x ?? 0, fo?.y ?? 0, fo?.z ?? 0, fo ? 1 : 0); setG(18, this.time * 0.22, -this.time * 0.5, 0, 109);
+    const e = L.ember[0] * (0.85 + 0.15 * Math.sin(this.time * 1.7) * Math.sin(this.time * 0.63)); this.ember = e; setG(22, 1.5 * e, 0.3 * e, 0.055 * e); G[23 * 4] = 0.02; G[23 * 4 + 1] = 0.62; setG(25, Math.max(L.veil[0], this.shade[1]), L.fill[0] * L.sky[0], L.fill[1] * L.sky[0], L.fill[2] * L.sky[0]); const fo = this.focus && this.focus.distanceToSquared(this.camPos) < 400 ? this.focus : null; setG(24, fo?.x ?? 0, fo?.y ?? 0, fo?.z ?? 0, fo ? 1 : 0); setG(18, this.time * 0.22, -this.time * 0.5, 0, 109);
     this.sun.near.color.setRGB(L.sun[0], L.sun[1], L.sun[2], LinearSRGBColorSpace); this.sun.near.intensity = k; this.scene.environmentIntensity = L.env[0]; G[3] = this.time;
   }
   private lampsFor(dt: number) {
@@ -120,7 +120,7 @@ export class RenderPipeline implements PipelineApi {
   }
   private draw(cam: PerspectiveCamera, b: Buffers, temporal: boolean) {
     const R = this.R, q = this.q, p = this.post, L = this.look; this.sizes(b, cam); const w = b.w, h = b.h, rc = this.rcam;
-    rc.fov = cam.fov; rc.aspect = cam.aspect; rc.near = cam.near; rc.far = cam.far; rc.zoom = cam.zoom; rc.matrixWorld.copy(cam.matrixWorld); rc.matrixWorldInverse.copy(cam.matrixWorld).invert(); rc.projectionMatrix.copy(cam.projectionMatrix); rc.layers.mask = cam.layers.mask & ~(1 << FX_LAYER); this.VP.multiplyMatrices(rc.projectionMatrix, rc.matrixWorldInverse);
+    rc.fov = cam.fov; rc.aspect = cam.aspect; rc.near = cam.near; rc.far = cam.far; rc.zoom = cam.zoom; rc.matrixWorld.copy(cam.matrixWorld); rc.matrixWorldInverse.copy(cam.matrixWorld).invert(); rc.projectionMatrix.copy(cam.projectionMatrix); rc.layers.mask = cam.layers.mask & ~(1 << FX_LAYER); this.VP.multiplyMatrices(rc.projectionMatrix, rc.matrixWorldInverse); this.cutaway(cam, w / h);
     const e = rc.matrixWorld.elements; this.camPos.set(e[12], e[13], e[14]); const j = temporal ? HALTON[this.frame % 8] : [0, 0]; rc.projectionMatrix.elements[8] -= (2 * j[0]) / w; rc.projectionMatrix.elements[9] -= (2 * j[1]) / h; rc.projectionMatrixInverse.copy(rc.projectionMatrix).invert();
     const th = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom, tanh = [th * cam.aspect, th]; setG(15, w, h, cam.near, cam.far); setG(16, e[12], e[13], e[14]); G[7 * 4 + 2] = temporal ? this.frame % 8 : 0; shared.kDepth.value = b.scene.depthTexture;
     // 1 shadows
@@ -146,13 +146,18 @@ export class RenderPipeline implements PipelineApi {
     if (fx) { this.scr.draw(p.final, b.ldr); p.fxaa.uniforms.t.value = b.ldr.texture; p.fxaa.uniforms.px.value = [1 / w, 1 / h]; this.scr.draw(p.fxaa, null); } else this.scr.draw(p.final, null);
     this.scene.matrixWorldAutoUpdate = auto;
   }
+  /** where masonry may dissolve: screen position of the player's chest, radius in screen heights, and how near to the lens it has to be */
+  private cutaway(cam: PerspectiveCamera, aspect: number) {
+    const f = this.focus; if (!f || cam !== this.cam || this.fx.letterbox > 0.01) { setG(26, 0, 0, 0, 0); return; } const v = this.tmp.set(f.x, f.y + 1.02, f.z).applyMatrix4(this.rcam.matrixWorldInverse), z = -v.z; if (z < 0.8 || z > 9) { setG(26, 0, 0, 0, 0); return; }
+    v.applyMatrix4(this.rcam.projectionMatrix); void aspect; setG(26, v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, 0.14 * Math.max(1, 4.55 / z), z - 0.45);
+  }
   private effects(b: Buffers, cur: WebGLRenderTarget, rc: PerspectiveCamera, cam: PerspectiveCamera) {
     const R = this.R, gl = R.getContext() as WebGL2RenderingContext; const t = (b.fx ??= target(b.w, b.h, { name: 'fx', depth: true })); R.setRenderTarget(t); const fb = (r: WebGLRenderTarget) => (R.properties.get(r) as any).__webglFramebuffer as WebGLFramebuffer;
     const blit = (src: WebGLRenderTarget, mask: number) => { R.state.bindFramebuffer(gl.READ_FRAMEBUFFER, fb(src)); R.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fb(t)); gl.blitFramebuffer(0, 0, b.w, b.h, 0, 0, b.w, b.h, mask, gl.NEAREST); }; blit(cur, gl.COLOR_BUFFER_BIT); blit(b.scene, gl.DEPTH_BUFFER_BIT);
     R.setRenderTarget(null); R.setRenderTarget(t); const lm = rc.layers.mask; rc.layers.set(FX_LAYER); rc.projectionMatrix.copy(cam.projectionMatrix); rc.projectionMatrixInverse.copy(cam.projectionMatrixInverse); R.render(this.scene, rc); rc.layers.mask = lm; return t;
   }
   private begin(dt: number, time: number) {
-    this.R.info.reset(); this.time = time; this.frame++; if (this.t < 1) { this.t = Math.min(1, this.t + (this.dur > 0 ? dt / this.dur : 1)); blend(this.a, this.b, smooth(this.t), this.look); } this.eye += (this.b.exposure[0] - this.eye) * (1 - Math.exp(-dt * 2.6)); /* eyes adapt within about a second, however slowly the weather turns */ this.scene.updateMatrixWorld(); this.adopt(); if (!this.vis.baked && this.still.length > 3 && this.frame > 1) this.bake(); this.uniformsFor(); this.lampsFor(dt); this.paint();
+    this.R.info.reset(); this.time = time; this.frame++; if (this.t < 1) { this.t = Math.min(1, this.t + (this.dur > 0 ? dt / this.dur : 1)); blend(this.a, this.b, smooth(this.t), this.look); } this.eye += (this.b.exposure[0] - this.eye) * (1 - Math.exp(-dt * 2.6)); { const p = this.focus ?? this.camPos, a = DEEP.find(d => p.x > d.x0 && p.x < d.x1 && p.z > d.z0 && p.z < d.z1), q = 1 - Math.exp(-(dt || 9) * 2.6); this.shade[0] += ((a?.dark ?? 0) - this.shade[0]) * q; this.shade[1] += ((a?.veil ?? 0) - this.shade[1]) * q; } /* eyes adapt within about a second, however slowly the weather turns */ this.scene.updateMatrixWorld(); this.adopt(); if (!this.vis.baked && this.still.length > 3 && this.frame > 1) this.bake(); this.uniformsFor(); this.lampsFor(dt); this.paint();
   }
   render(dt: number, time: number) { this.camPos.setFromMatrixPosition(this.cam.matrixWorld); this.begin(dt, time); if (this.dynamicResolution && dt > 0) this.pace(); this.draw(this.cam, this.view, this.q.taa && this.opts.temporal !== false); }
   /** same picture through another camera, at the renderer's current size, with nothing carried over between frames */

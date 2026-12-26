@@ -20,7 +20,7 @@ interface Burning { pos: Vector3; r: number; t: number; life: number; acc: numbe
 interface Shock { pos: Vector3; r: number; speed: number; maxR: number; w: number; fire: boolean; acc: number }
 
 export async function createVfx(game: Game, world: WorldApi, pipe: PipelineApi): Promise<System & { dispose: () => void; clear: () => void }> {
-  const pts = new Particles(768, 2048), dec = new Decals(72), rings = new Rings(8), air = new Air(360), trails = Array.from({ length: 4 }, () => new Trail()), root = new Group(); root.name = 'vfx'; root.userData.dynamic = true;
+  const pts = new Particles(768, 2048), dec = new Decals(72), rings = new Rings(8), air = new Air(190), trails = Array.from({ length: 4 }, () => new Trail()), root = new Group(); root.name = 'vfx'; root.userData.dynamic = true;
   root.add(pts.soft.mesh, pts.hard.mesh, dec.ring.mesh, rings.ring.mesh, air.mesh, ...trails.map(t => t.mesh)); game.scene.add(root); const bus = game.bus, R = Math.random, a = new Vector3(), b = new Vector3(), d = new Vector3(), g = { y: 0, n: new Vector3() }; const off: (() => void)[] = [];
   const floor = (p: Vector3, up = 0.6, depth = 5) => (game.phys.ground(p.x, p.y + up, p.z, g, depth) ? g.y : p.y); const wetAt = (p: Vector3) => { game.phys.ground(p.x, p.y + 0.5, p.z, g, 1.5); return game.phys.lastSurface === 'wet'; };
   // a fixed handful of lights, reaching a few steps so that fire lights the stone round it and not the evening: two flashes, the burning weapon, the nearest fire, the lost obols
@@ -62,7 +62,7 @@ export async function createVfx(game: Game, world: WorldApi, pipe: PipelineApi):
   };
   const on = <K extends Parameters<typeof bus.on>[0]>(k: K, f: Parameters<typeof bus.on<K>>[1]) => { off.push(bus.on(k, f)); };
   on('hit', hit); on('impact', impact);
-  on('wave', e => { const life = (e.maxR - e.r0) / e.speed; dec.add(D.Wave, e.pos, e.maxR + e.width, life, e.r0, e.speed, e.width, e.fire ? 1 : 0, 0, UP, 0.6); rings.add(e.pos, e.r0, e.speed, life, e.width, e.fire); shocks.push({ pos: e.pos.clone(), r: e.r0, speed: e.speed, maxR: e.maxR, w: e.width, fire: e.fire, acc: 0 }); });
+  on('wave', e => { const life = (e.maxR - e.r0) / e.speed; dec.add(D.Wave, e.pos, e.maxR + e.width, life, e.r0, e.speed, e.width, e.fire ? 1 : 0, 0, UP, 0.6); rings.add(e.pos, e.r0, e.speed, life, e.width, e.fire, Math.atan2(e.pos.z - game.cam.cam.position.z, e.pos.x - game.cam.cam.position.x)); shocks.push({ pos: e.pos.clone(), r: e.r0, speed: e.speed, maxR: e.maxR, w: e.width, fire: e.fire, acc: 0 }); });
   on('fall', e => {
     dec.add(D.Warn, e.pos, e.radius, e.delay); const H = 15, sx = (R() - 0.5) * 5, sz = (R() - 0.5) * 5, T = Math.min(e.delay, 1.15), w = e.delay - T, v = 1 / T, p = e.pos, D0 = 0.2, q = D0 / (1 - Math.exp(-D0 * T)); // the drag term is undone so that it lands on the beat
     pts.one(P.Glow, p.x + sx, p.y + H, p.z + sz, -sx * q, -H * q, -sz * q, w, T, 0.55, 0.75, 0, D0, 26, 3.6, 0.5, 1, 0, -1e3); pts.one(P.Spark, p.x + sx, p.y + H, p.z + sz, -sx * q, -H * q, -sz * q, w, T * 1.02, 0.07, 0.09, 0, D0, 60, 16, 4, 1, 0.5, -1e3);

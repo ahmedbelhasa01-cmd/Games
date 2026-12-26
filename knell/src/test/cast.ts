@@ -10,7 +10,7 @@ import { Foe, type FoeDef } from '../actors/foe';
 import { FOES } from '../actors/foes';
 import { WEAPONS } from '../combat/weapons';
 import { loadWardrobe } from '../actors/wardrobe';
-import { wind } from '../actors/cloth';
+import { ClothSet, wind } from '../actors/cloth';
 import type { CharacterId, WeaponModelId } from '../game/contracts';
 import { greybox } from './greybox';
 import { HitDebug } from '../combat/debug';
@@ -33,6 +33,7 @@ const dbg = new HitDebug(game); game.systems.push(dbg);
 const spawn = (id: string, x: number, z: number, yaw = 0) => { const [name, v] = id.split(':'); const d: FoeDef = FOES[name] ?? { ...FOES.mourner, id: name, name, model: name, scale: name === 'pallbearer' ? 1.18 : 1 }; const m = wr.character(d.model as CharacterId, +(v ?? 0)); const f = new Foe(game, lib, { name: d.name, team: 'foe', model: m, scale: d.scale, radius: d.radius, hp: d.hp, poise: d.poise, mass: d.mass }, d); f.fade = m.dissolve; if (d.weapon && name !== 'drowned') f.setWeapon(wr.weapon((name === 'mourner' ? 'mournblade' : name === 'pallbearer' ? 'spade' : d.weapon.model) as WeaponModelId)); game.foes.push(f); f.spawn(new THREE.Vector3(x, 0, z), yaw); return f; };
 (q.get('foes') ?? '').split(',').filter(Boolean).forEach((f, i) => spawn(f, (i % 2 ? 1 : -1) * (1.2 + i * 0.6), 2 + i, Math.PI));
 game.cam.cam.aspect = W / H; game.cam.snap(0); const render = () => { dbg.update(); aim(); R.render(S, game.cam.cam); }; const rr = R.render.bind(R);
+ClothSet.lod = q.has('lod');
 class Cast extends TestApi {
   light = light; wind = wind; wr = wr; THREE = THREE; setFocus(a: 'player' | number | null) { focus = a === null ? null : a === 'player' ? p.pos : game.foes[a].pos; }
   sheet(o: any) { aim(); const f = R.render; R.render = ((s: THREE.Scene, c: THREE.Camera) => { focus = (o.who === 'foe' ? game.foes[o.index ?? 0] : p).pos; aim(); rr(s, c); }) as never; try { return super.sheet(o); } finally { R.render = f; focus = null; } }

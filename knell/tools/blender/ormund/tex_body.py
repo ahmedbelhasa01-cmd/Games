@@ -42,5 +42,5 @@ def bake(a):
 if __name__ == '__main__':
     import time; t0 = time.time(); a = Atlas(N_); k = N_ / 4096
     for nm, f in (('rope', lambda h, w: TG.rope(h, w, 7, lays=4, length=.20, r=.012)), ('wrap', lambda h, w: TG.linen(h, w, 8, .30 / w, .07 / h)), ('band', lambda h, w: TG.iron(h, w, 9, .45 / w, .06 / h, rust=.5, rivets=5, dentpx=70 * k))): h, w = a.size(BUV[nm]); a.put(BUV[nm], *f(h, w))
-    bake(a); print(round(time.time() - t0, 1), 's'); a.save('body', q=(86, 82, 74))
+    bake(a); print(round(time.time() - t0, 1), 's'); a.save('body', q=(90, 88, 80), size=2048)  # baked at N_, shipped at 2K: 1.6 mm per texel at his size, a quarter of the video memory
     if len(sys.argv) > 1: sheet_png(['body'], sys.argv[1], 700)

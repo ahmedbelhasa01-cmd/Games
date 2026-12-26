@@ -78,9 +78,18 @@ export async function buildWorld(game: Game, pipe: PipelineApi | null, onProgres
   const anchors = Object.fromEntries(Object.entries(data.anchors).map(([k, a]) => [k, { pos: new THREE.Vector3(a[0], a[1], a[2]), yaw: a[3] }])) as Record<AnchorId, Anchor>;
   worldU.uArena.value.set(data.arena[0], data.arena[1], data.arena[2]);
   const water = new THREE.Mesh(new THREE.PlaneGeometry(11.6, 11.6).rotateX(-Math.PI / 2), waterMaterial()); water.position.set(25, -5.075, 28); water.receiveShadow = true; water.name = 'water'; water.updateMatrix(); water.matrixAutoUpdate = false; root.add(water);
+  // ---- what no wall opening can show from here is not drawn; shadows keep it (layer 0 off, the static shadow layer stays on)
+  const sets: Record<string, THREE.Object3D[]> = {}; for (const o of root.children) { const a = o.userData.area as string | undefined; if (a) (sets[a] ??= []).push(o); } (sets.Ci ??= []).push(water); const vis: Record<string, boolean> = {};
+  const show = (k: string, on: boolean) => { if (vis[k] === on || !sets[k]) return; vis[k] = on; for (const o of sets[k]) if (on) o.layers.enable(0); else o.layers.disable(0); };
+  const look = (c: THREE.Vector3, gateOpen: boolean) => {
+    const { x, y, z } = c, wild = y > 13 || Math.abs(x) > 45 || z < -10 || z > 132, low = y < -0.9 && x > 13.5 && z > 18 && z < 67, nave = low && z > 39.3, gal = x > 4.8 && x < 15.6 && z > 56 && y > -0.5, up = z > 54 && !low && !gal;
+    const south = z < 33.5 && y < 4, inN = nave && z < 55;
+    show('Ai', wild || (!low && !gal && z < 56)); show('Bi', wild || (!low && !gal && (z < 50 || (gateOpen && z < 86)))); show('Ci', wild || low || (!up && !gal && (z > 17 || x > 9))); show('Di', wild || nave || (low && z > 26) || (gal && x > 9)); show('Gi', wild || (!low && (z > 82 || y > 6.4)));
+    show('E', wild || (nave && z > 55) || (!low && !south)); show('Fi', wild || (!low && (!south || gateOpen))); show('F', wild || !low); show('G', wild || !inN); show('belfry', wild || !inN); show('B', wild || !nave); show('C', wild || !south || x > 8); show('D', wild || !nave); show('A', wild || !nave);
+  };
   // ---- gate: the beam is drawn up, then two heavy leaves swing toward the dead
   const G = { leafL: new THREE.Group(), leafR: new THREE.Group(), beam: new THREE.Group(), pull: new THREE.Group() }; const gp = dress(gateSrc, new THREE.Group(), true); for (const m of gp) G[m.userData.area as keyof typeof G].add(m); for (const g of Object.values(G)) { g.userData.dynamic = true; root.add(g); }
-  G.leafL.position.set(-1.68, -2, 34.52); G.leafR.position.set(1.68, -2, 34.52); G.beam.position.set(0, -0.93, 34.76); G.pull.position.set(anchors.gateLever.pos.x, 0.62, 35.52);
+  G.leafL.position.set(-1.76, -2, 34.52); G.leafR.position.set(1.76, -2, 34.52); G.beam.position.set(0, -0.93, 34.76); G.pull.position.set(anchors.gateLever.pos.x, 0.62, 35.52);
   let gateT = 0, gateOn = false, slam = false; const setGate = (open: boolean) => { for (const c of tag.gate) ph.setEnabled(c, !open); for (const c of tag.gateLeaf) ph.setEnabled(c, open); }; setGate(false);
   const poseGate = () => { const lift = smooth(clamp01(gateT / 0.30)), k = clamp01((gateT - 0.30) / 0.70), sw = k * k * (3 - 2 * k) * (1 - 0.05 * Math.sin(k * Math.PI * 3) * (1 - k)), a = sw * 1.52; G.leafL.rotation.y = a; G.leafR.rotation.y = -a * smooth(clamp01(k * 1.06)); G.beam.position.y = -0.93 + lift * 1.62; G.beam.rotation.z = 0.035 * Math.sin(lift * Math.PI) + lift * 0.02; G.pull.position.y = 0.62 - 0.34 * Math.sin(clamp01(gateT / 0.12) * Math.PI / 2) * (1 - smooth(clamp01((gateT - 0.3) / 0.3))); };
   const gate = {
@@ -106,12 +115,12 @@ export async function buildWorld(game: Game, pipe: PipelineApi | null, onProgres
     killY: data.killY,
     reset() { gate.close(); api.fogGate.set('closed'); api.arena.setPhase(0, 0); },
     update(dt) {
-      worldU.uT.value += dt; const t = worldU.uT.value;
+      worldU.uT.value += dt; const t = worldU.uT.value; if (game.cam) look(game.cam.cam.position, gate.isOpen);
       if (gateOn) { gateT = Math.min(1, gateT + dt / 4.2); poseGate(); if (!slam && gateT > 0.93) { slam = true; game.bus.emit('shake', { amount: 0.35, pos: anchors.gate.pos }); } if (gateT > 0.72) setGate(true); if (gateT >= 1) { gateOn = false; game.bus.emit('gate', { id: 'shortcut', phase: 'end', pos: anchors.gate.pos }); } }
       if (fogK !== fogTo) fogK += Math.sign(fogTo - fogK) * Math.min(Math.abs(fogTo - fogK), dt / 2.4); fu.uK.value = fogK; fog.visible = fogK > 0.004; const hit = fu.uHit.value as THREE.Vector2; if (hit.y > 0) { hit.x += dt * 3.2; hit.y = Math.max(0, hit.y - dt * 0.6); }
       if (lu.uLit.value !== litTo) { lu.uLit.value += Math.sign(litTo - lu.uLit.value) * Math.min(Math.abs(litTo - lu.uLit.value), dt / 0.9); fl.visible = lu.uLit.value > 0; }
       if (em.x !== emTo || em.y !== emR) { em.x += Math.sign(emTo - em.x) * Math.min(Math.abs(emTo - em.x), dt * emRate); em.y += Math.sign(emR - em.y) * Math.min(Math.abs(emR - em.y), dt * emRate * 23); } em.z = 0.86 + 0.14 * Math.sin(t * 1.7) * Math.sin(t * 0.63 + 1.0); for (const g of glow) g.l.intensity = em.x * 5.5 * (0.8 + 0.2 * Math.sin(t * 2.3 + g.a * 9));
     },
   };
-  poseGate(); await texturesReady(); onProgress?.(1); return api;
+  (root.userData as any).look = look; poseGate(); await texturesReady(); onProgress?.(1); return api;
 }

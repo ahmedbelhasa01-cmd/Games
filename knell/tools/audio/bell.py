@@ -11,7 +11,8 @@ def part(f, amp, t60, det=0.0, att=0.004):
 def bell(force=1.0, sec=9.0, crack=1.0, seed=0, strike=True, base=D2):
     r = np.random.default_rng(900 + seed); k = base / D2; N = sec; j = lambda c: 1 + r.uniform(-c, c)
     bright = -14 * (1 - force)  # softer strokes excite fewer high partials
-    P = [(0.5, -9, 17), (1, 0, 11), (1.0045 + 0.002 * crack, -6, 8), (1.189, -2, 9), (1.195, -9, 5.5), (1.498, -8, 6), (2.0, -1.5 + bright * .3, 6.5), (2.013, -8 + bright * .3, 4), (2.52, -9 + bright * .5, 3.6), (3.01, -5 + bright * .5, 3.4), (3.36, -11 + bright * .5, 2.6), (4.03, -8 + bright * .8, 2.4), (5.42, -12 + bright, 1.6), (6.81, -15 + bright, 1.1), (8.21, -19 + bright, .8)]
+    P = [(0.5, -9, 17), (1, 0, 11), (1.0045 + 0.002 * crack, -6, 8), (1.189, -2, 9), (1.195, -9, 5.5), (1.498, -8, 6), (2.0, -1.5 + bright * .3, 6.5), (2.013, -8 + bright * .3, 4), (2.378, -9 + bright * .5, 3.6), (2.52, -18 + bright * .5, 2.4),  # the true tenth of a bell is major: kept faint, it would fight the minor third of the score
+         (3.01, -5 + bright * .5, 3.4), (3.36, -11 + bright * .5, 2.6), (4.03, -8 + bright * .8, 2.4), (5.42, -12 + bright, 1.6), (6.81, -15 + bright, 1.1), (8.21, -19 + bright, .8)]
     body = mix(*[(part(2 * base * m, g + r.uniform(-1, 1), t * j(.12) * (1 - .18 * crack), r.uniform(-.0006, .0006)), 0, 0, r.uniform(-.25, .25)) for m, g, t in P], n=N, stereo=True)
     gong = tuned(s('gong_f' if force > .55 else 'gong_mf', mono=False), 144.2, 2 * base); gong = decay(shelf(hp(gong, 55 * k), 1500, -2 + bright * .4), 9.0); tub = decay(tuned(s('tub_D3', mono=False), 587.3, 4 * base), 3.2); tub2 = decay(tuned(s('tub_D3', mono=False), 587.3, 8.06 * base), 2.0)
     y = mix((norm(body), 0, 0), (norm(gong), 0, -5), (norm(tub), 0, -8 + bright * .4), (norm(tub2), 0, -14 + bright * .6), n=N)

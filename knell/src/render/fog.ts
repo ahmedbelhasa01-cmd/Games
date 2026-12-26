@@ -14,6 +14,8 @@ export const ABBEY: FogArea[] = [
   { x0: 13, x1: 37, z0: 16, z1: 40, y: -5, pool: 1.3, h: 0.7 }, { x0: 15, x1: 35, z0: 40, z1: 66, y: -5, pool: 1.0, h: 0.8 },
   { x0: -8, x1: 8, z0: 36, z1: 56, y: -2, y1: 0, pool: 1.0, h: 0.7 }, { x0: -8, x1: 8, z0: 56, z1: 84, y: 0, y1: 6, pool: 0.9, h: 0.6 }, { x0: -26, x1: 26, z0: 84, z1: 145, y: 6, pool: 0.8, h: 0.6, soft: 4 },
 ];
+/** roofed places inside a bright mood: how much skylight shade and haze get at the least while the player is there */
+export const DEEP = [{ x0: 4.4, x1: 15, z0: 51.5, z1: 71, dark: 0.62, veil: 0.75 }];
 export const MAX_LIGHTS = 6;
 const MX = -36, MZ = -32, MW = 104, MH = 208; // the map: 1 m per texel
 export class Fog {

@@ -3,7 +3,7 @@
 import { DataTexture, FloatType, NearestFilter, RedFormat, ShaderChunk, ShaderLib, type Texture } from 'three';
 
 /** One block of numbers shared by reference between all programs; see the K_ names below for the layout. */
-export const G = new Float32Array(26 * 4);
+export const G = new Float32Array(27 * 4);
 export const setG = (i: number, x: number, y: number, z: number, w = 0) => { G[i * 4] = x; G[i * 4 + 1] = y; G[i * 4 + 2] = z; G[i * 4 + 3] = w; };
 /** three clones the uniforms of ShaderLib for each material; a texture that clones to itself stays shared */
 export function share<T extends Texture>(t: T): T { (t as any).clone = () => t; (t as any).isRenderTargetTexture = false; return t; }
@@ -14,7 +14,7 @@ export const shared = { kG: { value: G }, kBlock: { value: one as Texture }, kVi
 export const COMMON = /* glsl */`
 #ifndef KNELL_COMMON
 #define KNELL_COMMON
-uniform vec4 kG[26];
+uniform vec4 kG[27];
 #define K_SUN kG[0].xyz
 #define K_TIME kG[0].w
 #define K_SUNCOL kG[1].rgb
@@ -45,6 +45,7 @@ uniform vec4 kG[26];
 #define K_FAR2 kG[23]
 #define K_FOC kG[24]
 #define K_MISC kG[25]
+#define K_CUT kG[26]
 float kIGN( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }
 float kHG( float c, float g ) { float d = 1.0 + g * g - 2.0 * g * c; return ( 1.0 - g * g ) * 0.0795775 / ( d * sqrt( d ) ); }
 /** how strongly haze throws sunlight along the view direction, c = cos(view, sun) */
@@ -81,7 +82,7 @@ float kSoft( float viewZ, float range ) { return clamp( kBehind( viewZ ) / range
 export const VIS = /* glsl */`
 uniform highp sampler3D kVis;
 /** baked sky visibility: a = share of the sky seen, xyz = mean direction it is seen in */
-vec4 kVisAt( vec3 wp, vec3 n ) { if ( K_VIS0.w < 0.5 ) return vec4( 0.0, 0.5, 0.0, 1.0 ); vec3 u = ( wp + n * K_VISD.w - K_VIS0.xyz ) * K_VISD.xyz; vec3 e = abs( u - 0.5 ) * 2.0; float o = smoothstep( 0.94, 1.0, max( e.x, max( e.y, e.z ) ) ); return mix( textureLod( kVis, u.xzy, 0.0 ), vec4( 0.0, 0.5, 0.0, 1.0 ), o ); }
+vec4 kVisAt( vec3 wp, vec3 n ) { if ( K_VIS0.w < 0.5 ) return vec4( 0.0, 0.5, 0.0, 1.0 ); vec3 u = ( wp + n * K_VISD.w - K_VIS0.xyz ) * K_VISD.xyz; vec3 e = abs( u - 0.5 ) * 2.0; float o = smoothstep( 0.94, 1.0, max( e.x, max( e.y, e.z ) ) ); vec4 v = mix( textureLod( kVis, u.xzy, 0.0 ), vec4( 0.0, 0.5, 0.0, 1.0 ), o ); return v * ( 1.0 / ( 1.0 - 0.52 * ( 1.0 - clamp( v.a, 0.0, 1.0 ) ) ) ); /* the bake sees only bare sky; stone that sees stone gets light that has bounced: nearly twice as much in deep shade, nothing extra in the open */ }
 float kVisDir( vec4 v, vec3 n ) { return clamp( ( v.a + 1.6 * dot( v.xyz, n ) ) / max( 1.0 + 0.8 * n.y, 0.45 ), 0.0, 1.0 ); }
 `;
 
@@ -127,6 +128,13 @@ const LIGHT_BEGIN = /* glsl */`
 vec3 kWorld = ( ( vec4( - vViewPosition, 1.0 ) - viewMatrix[ 3 ] ) * viewMatrix ).xyz;
 vec3 kGeo = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) ); kGeo = ( vec4( dot( kGeo, vViewPosition ) < 0.0 ? - kGeo : kGeo, 0.0 ) * viewMatrix ).xyz;
 float kShade = 1.0;
+#ifndef KNELL_ACTOR
+	// masonry between the lens and the player melts away in a soft circle round their chest; floors stay, and so do shadows, which are drawn elsewhere
+	if ( K_CUT.w > 0.0 && vViewPosition.z < K_CUT.w && kGeo.y < 0.7 ) {
+		vec2 kc = ( gl_FragCoord.xy / K_VIEW.xy - K_CUT.xy ) * vec2( K_VIEW.x / K_VIEW.y, 1.0 ); float kk = mix( 1.0, smoothstep( 0.6, 1.0, length( kc * vec2( 1.0, 0.62 ) ) / K_CUT.z ), smoothstep( 0.0, 0.7, K_CUT.w - vViewPosition.z ) );
+		if ( fract( kIGN( gl_FragCoord.xy ) + K_FRAME * 0.618034 ) >= kk * 0.96 + 0.04 ) discard;
+	}
+#endif
 `;
 const DIR = /* glsl */`
 #if ( NUM_DIR_LIGHTS == 2 ) && defined( RE_Direct ) && defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2

@@ -5,7 +5,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import type { ClipLibrary } from '../anim/clips';
 import type { BossModel, CharacterId, DressedModel, WardrobeApi, WeaponModelId } from '../game/contracts';
 import type { Actor } from './actor';
-import { Cloth, type ClothSpec } from './cloth';
+import { Cloth, ClothSet, type ClothSpec } from './cloth';
 import { dressModel } from './model';
 
 type Fx = { ash: { value: number }; flash: { value: number }; bind: { value: Matrix4 } };
@@ -56,9 +56,9 @@ export async function loadWardrobe(lib: ClipLibrary, onProgress?: (k: number) =>
   const character = (id: CharacterId, variant = 0): DressedModel => {
     if (id === 'ormund') return bossModel(); const f = FILES[id]; const file = need(f[((variant % f.length) + f.length) % f.length]); const m = dressModel(file, lib) as DressedModel; const fx = newFx(); const own = instance(m.root, fx);
     const specs = (file.userData.cloth ?? file.children[0]?.userData.cloth ?? []) as (ClothSpec & { prefix: string })[]; const byName = new Map<string, Bone>(); m.root.traverse(o => { if ((o as Bone).isBone) byName.set(o.name, o as Bone); });
-    const joints = specs.map(s => Array.from({ length: s.rows * s.cols }, (_, i) => byName.get(`${s.prefix}_${i}`)!)); let cloths: Cloth[] | null = null, held: Object3D | null = null, k = 0;
+    const joints = specs.map(s => Array.from({ length: s.rows * s.cols }, (_, i) => byName.get(`${s.prefix}_${i}`)!)); let cloths: ClothSet | null = null, held: Object3D | null = null, k = 0;
     const tw = file.userData.tweak as Record<string, number> | undefined; if (tw) m.tweak = (n, t) => { const s = tw[n]; if (s) t.multiplyScalar(s); };
-    m.update = (dt: number, a: Actor) => { if (a.weapon && a.weapon !== held) { held = a.weapon; (held.userData.ash as ((k: number) => void) | undefined)?.(k); } if (fx.flash.value > 0) fx.flash.value = Math.max(0, fx.flash.value - dt * (2 + fx.flash.value * 6)); cloths ??= specs.map((s, i) => new Cloth(a.anim.rig, s, joints[i])); for (const c of cloths) c.update(dt, a.pos, a.yaw, a.scale); };
+    m.update = (dt: number, a: Actor) => { if (a.weapon && a.weapon !== held) { held = a.weapon; (held.userData.ash as ((k: number) => void) | undefined)?.(k); } if (fx.flash.value > 0) fx.flash.value = Math.max(0, fx.flash.value - dt * (2 + fx.flash.value * 6)); if (!Cloth.enabled) return; cloths ??= new ClothSet(specs.map((s, i) => new Cloth(a.anim.rig, s, joints[i]))); cloths.update(dt, a, k >= 1 || !m.root.visible); };
     m.dissolve = v => { k = v; fx.ash.value = v; m.root.visible = v < 1; (held?.userData.ash as ((k: number) => void) | undefined)?.(v); }; m.flash = v => { fx.flash.value = Math.max(fx.flash.value, v); };
     m.dispose = () => { own.forEach(x => x.dispose()); m.meshes.forEach(x => (x as SkinnedMesh).skeleton?.dispose()); }; return m;
   };
