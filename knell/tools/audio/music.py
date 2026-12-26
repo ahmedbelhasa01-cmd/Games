@@ -124,7 +124,8 @@ def title():
         b = i + 2; lowb = up(c[0]) if c[0] == 'F1' else c[0]; sc.n_('org', 'orq', [up(x) for x in c[1:]], T(b), bar, .5, -9, 0, rel=.7, att=.35); sc.n_('low', 'pdq', up(c[0]), T(b), bar, .5, -13, rel=.7, att=.4); sc.n_('low', 'cb', lowb, T(b), bar * 1.02, .4, -7, .15, att=.5, rel=.9, sw=[(0, -6), (.5, 0), (1, -5)])
         if i >= 8: sc.n_('str', 'va', [c[2], c[3]], T(b), bar * 1.02, .4, -9, -.1, att=.5, rel=.9)
         if 8 <= i < 14: sc.n_('str', 'vn', up(c[3]), T(b), bar * 1.02, .3, -13, -.35, att=.6, rel=1)
-    for b, f, g in ((0, .55, -4), (5, .3, -12), (10, .4, -9), (14, .4, -8), (15, .3, -13)): B(sc, 'bel', T(b), f, g, 11)
+    x = raw('susCymb1-cresc-Long*.wav'); e = np.sqrt(uniform_filter1d(mo(x) ** 2, S(.05))); k = int(np.argmax(e)); a = min(k, S(5)); sc.add('prc', fade(norm(x[k - a:k + S(3)], -30), 1.5, 2.5), -a / SR, 0, .3)  # a breath of metal leads back into the first bell, or the loop would announce itself
+    for b, f, g in ((0, .4, -6), (5, .3, -12), (10, .45, -6), (14, .4, -8), (15, .3, -13)): B(sc, 'bel', T(b), f, g, 11)
     sc.n_('org', 'orq', ['D3', 'A3'], T(0, 1), 7 * q, .5, -13, 0, att=3, rel=1.2); sc.n_('low', 'cb', 'D2', T(0, 2), 6 * q, .35, -9, .15, att=2.5, rel=1, sw=[(0, -8), (.7, 0), (1, -4)]); sc.n_('str', 'vct', 'D3', T(1), 4 * q, .3, -17, .3, att=2.5, rel=.8)
     CEL = {2: [(1, 2, 'A2'), (3, 1, 'D3')], 3: [(0, 2, 'F3'), (2, 2, 'E3')], 4: [(0, 1.5, 'D3'), (1.5, .5, 'C3'), (2, 2, 'A#2')], 5: [(0, 3.5, 'A2')], 6: [(1, 2, 'A2'), (3, 1, 'D3')], 7: [(0, 2, 'F3'), (2, 1, 'G3'), (3, 1, 'A3')], 8: [(0, 1.5, 'A#3'), (1.5, .5, 'A3'), (2, 1, 'G3'), (3, 1, 'F3')], 9: [(0, 3.6, 'E3')], 14: [(0, 2, 'A2'), (2, 2, 'D3')], 15: [(0, 4, 'F3')], 16: [(0, 4.6, 'E3')]}
     for b, L in CEL.items():
@@ -158,15 +159,16 @@ def death():
     for a, d, n in ((1.2, 1.1, 'A2'), (2.3, 1.1, 'D3'), (3.4, 1.5, 'F3'), (5.0, 4.2, 'E3')): sc.n_('solo', 'solo', n, a, d, .5, 0, .15, att=.06, rel=1.4, sw=[(0, -4), (.3, 0), (1, -9)]); sc.n_('org', 'orq', up(n), a, d, .5, -13, -.1, att=.2, rel=1.6)
     return sc
 P_ = .25
+GAIN = dict(title=3, explore=2, boss1=4.5, boss2=3, victory=3, death=2)  # level in the game, dB: the effects lead, the score stays readable behind them
 def main(a):
     import build; os.makedirs(build.PUB + '/music', exist_ok=True); os.makedirs(build.OUT + '/music', exist_ok=True)
     def out(name, y, loop, k): y = np.concatenate([y[-S(P_):], y, y[:S(P_)]]) if loop else y; w = f'{build.OUT}/music/{name}.wav'; sf.write(w, y.astype('float32'), SR, subtype='FLOAT'); build.enc(w, f'{build.PUB}/music/{name}.ogg', k)
     def say(n, y, extra=''): print(f'{n:8s} {len(y) / SR:6.1f}s integ {integ(y):6.1f} tp {tp(y):5.1f} loud3s {loud(y, 3):5.1f} {extra}', flush=True)
     for n in a or ['title', 'explore', 'boss1', 'boss2', 'victory', 'death']:
         if n in ('title', 'explore'):
-            t = n == 'title'; y = master((title if t else explore)().done(room(1 if t else 4, 4.2 if t else 5.5)), True); y *= db((-20 if t else -25) - integ(y)); y = lim(y, -2, True); say(n, y); out(n, y, True, 128 if t else 96); e = dict(stems=[f'music/{n}.ogg'], a=P_, b=round(P_ + len(y) / SR, 5), bar=1, g=0, loop=True)
+            t = n == 'title'; y = master((title if t else explore)().done(room(1 if t else 4, 4.2 if t else 5.5)), True); y *= db((-20 if t else -25) - integ(y)); y = lim(y, -2, True); say(n, y); out(n, y, True, 128 if t else 96); e = dict(stems=[f'music/{n}.ogg'], a=P_, b=round(P_ + len(y) / SR, 5), bar=1, g=GAIN[n], loop=True)
         elif n in ('boss1', 'boss2'):
-            bar, lo, hi = (boss1 if n == 'boss1' else boss2)(); A, H = master(lo.done(room()), True), master(hi.done(room()), True); g = db((-18.5 if n == 'boss1' else -17) - integ(A + H)); A, H = A * g, H * g; red = db(min(0, -1.6 - max(tp(A + H), tp(A), tp(H)))); A, H = A * red, H * red; say(n, A + H, f'base {integ(A):.1f} high {integ(H):.1f} headroom cut {todb(red):.1f}'); out(n + '_a', A, True, 128); out(n + '_b', H, True, 128); e = dict(stems=[f'music/{n}_a.ogg', f'music/{n}_b.ogg'], a=P_, b=round(P_ + len(A) / SR, 5), bar=round(bar, 5), g=0, loop=True)
+            bar, lo, hi = (boss1 if n == 'boss1' else boss2)(); A, H = master(lo.done(room()), True), master(hi.done(room()), True); g = db((-18.5 if n == 'boss1' else -17) - integ(A + H)); A, H = A * g, H * g; red = db(min(0, -1.6 - max(tp(A + H), tp(A), tp(H)))); A, H = A * red, H * red; say(n, A + H, f'base {integ(A):.1f} high {integ(H):.1f} headroom cut {todb(red):.1f}'); out(n + '_a', A, True, 128); out(n + '_b', H, True, 128); e = dict(stems=[f'music/{n}_a.ogg', f'music/{n}_b.ogg'], a=P_, b=round(P_ + len(A) / SR, 5), bar=round(bar, 5), g=GAIN[n], loop=True)
             if n == 'boss2': L, sc = turn(); y = master(sc.done(room())); y *= db(-15 - loud(y, 1.5)); y = limit(fade(y[:S(L + 5)], .001, 2.5), -1.6); say('turn', y); out('turn', y, False, 128); e.update(intro='music/turn.ogg', introLen=round(L, 5))
-        else: v = n == 'victory'; y = master((victory if v else death)().done(room(1))); y = fade(y[:S(38 if v else 13.5)], .001, 4); y *= db((-18 if v else -20) - integ(y)); y = limit(y, -1.8); say(n, y); out(n, y, False, 128); e = dict(stems=[f'music/{n}.ogg'], a=0, b=0, bar=1, g=0, loop=False)
+        else: v = n == 'victory'; y = master((victory if v else death)().done(room(1))); y = fade(y[:S(38 if v else 13.5)], .001, 4); y *= db((-18 if v else -20) - integ(y)); y = limit(y, -1.8); say(n, y); out(n, y, False, 128); e = dict(stems=[f'music/{n}.ogg'], a=0, b=0, bar=1, g=GAIN[n], loop=False)
         m = build.man(); m['music'][n] = e; build.save(m)

@@ -75,8 +75,8 @@ def _(r):
     return tailcut(tight(layer((hp(s('bd_open', r.i), 42), 0, 0), (speed(s('sheet_low', k(3)), u(-5, -2)), 0, -5), (peq(speed(s('knock', k(17)), u(-11, -8)), 120, 4), 0, -5), (speed(grit(r, .32, 250, 5000), u(-4, 0)), .012, -9), (hp(speed(grab('chain_long', r, .7, fi=.02, fo=.4), u(-6, -3)), 300), .05, -14), (small(r.u(900, 1500), .9, r.i), .06, -27), *deb, n=1.3)))
 @snd('roll', 5, -18, -7, tol=.03)
 def _(r):
-    u, k = r.u, r.k; c1 = bp(speed(s('slide_s', k(8)), u(-7, -4)), 250, 7000); c2 = bp(speed(s('slide_s', k(8)), u(-9, -5)), 200, 5000)
-    return tailcut(tight(layer((c1, 0, 0), (hp(s('bd_soft', k(5)), 55), .13, -3), (lp(speed(s('body', k(12)), u(-8, -4)), 1800), .15, -4), (c2, .17, -3), (grit(r, .28, 500, 6000), .16, -9), (hp(s('hand_soft', k(6)), 50), .31, -7), (boot(r, 1), .43, -7), (lp(speed(s('tamb', k(8)), -8), 6000), .18, -19), (lp(speed(s('tamb', k(8)), -9), 6000), .4, -21), n=.75), -30))
+    u, k = r.u, r.k; c1 = norm(tight(bp(speed(s('slide_s', k(8)), u(-7, -4)), 250, 7000), -14), -8); c2 = bp(speed(s('slide_s', k(8)), u(-9, -5)), 200, 5000)
+    return tailcut(tight(layer((c1, 0, 0), (norm(tight(boot(r, 1), -14), -10), 0, 0), (hp(s('bd_soft', k(5)), 55), .13, -3), (lp(speed(s('body', k(12)), u(-8, -4)), 1800), .15, -4), (c2, .17, -3), (grit(r, .28, 500, 6000), .16, -9), (hp(s('hand_soft', k(6)), 50), .31, -7), (boot(r, 1), .43, -7), (lp(speed(s('tamb', k(8)), -8), 6000), .18, -19), (lp(speed(s('tamb', k(8)), -9), 6000), .4, -21), n=.75), -30))
 # ------------------------------------------------------------------ swings (onset at once, body follows the active window)
 def ring(r, a, st, t60, hpf): return hp(decay(speed(s(a, r.k(count(a))), st), t60), hpf)
 SW = {  # seconds, band path, width, extra layers
@@ -172,7 +172,7 @@ def _(r): return tailcut(tight(layer((decay(s('chime_D4', mono=False), .7), 0, -
 @snd('ui_back', 3, -25, -9, stereo=True)
 def _(r): return tailcut(tight(layer((decay(speed(s('chime_D3', mono=False), -2), .4), 0, -5), (speed(s('knock', r.i + 3), -3), 0, -2), (st(bp(speed(s('slide_s', r.i), 0), 500, 5000)), 0, -13), n=.5)))
 @snd('ui_open', 3, -23, -9, stereo=True, tol=.03)
-def _(r): return tailcut(tight(layer((st(bp(speed(s('slide_s', r.i + 2), -4), 300, 6000)), 0, -2), (st(lp(speed(s('touch', r.i), -5), 2000)), .05, -5), (decay(speed(s('tub_D3p', mono=False), -12), 1.4), .06, -7), n=1.5)))
+def _(r): return tailcut(tight(layer((st(tight(bp(speed(s('slide_s', r.i + 2), -4), 300, 6000), -16)), 0, -2), (st(tight(lp(speed(s('touch', r.i), -5), 2000), -16)), 0, -5), (decay(speed(s('tub_D3p', mono=False), -12), 1.4), .03, -7), n=1.5), -20))
 def coin(r, st=0): return decay(speed(s('tamb2' if r.k(2) else 'tamb', r.k(4)), r.u(-6, -1) + st), r.u(.12, .3))
 @snd('obols', 5, -21, -8)
 def _(r): t = np.cumsum(r.r.uniform(.02, .06, 5)); return tailcut(tight(layer(*[(hp(coin(r), 900), x - t[0], -1.2 * j + r.u(-2, 1)) for j, x in enumerate(t)], (decay(speed(slc('spoons', r.k(20), .12, thr=.3), -5), .15), 0, -9), n=.6)))
@@ -272,7 +272,7 @@ for k_, (T_, f_) in TELL.items(): snd(k_, 2, -16, -1, sync='end', tol=.6, dur=(.
 def _(r): v = V(('ぬうんっ', 'ふんっ', 'ぐうっ', 'うおっ', 'があっ')[r.i], 81, .95); v = env(sway(r, speed(v, r.u(-9, -7)), -3), [(0, .9), (.12, 1), (.35, .7), (.8, 0)]); b = conv(v, norm(decay(mo(bell(.6, 1.6, .8, 55, False)), 1.1))); return tailcut(tight(layer((peq(sat(v, 6), 300, 3), 0, 0), (b, 0, -3), (env(speed(s('didge_bark', r.i), -8), [(0, 1), (.9, 0)]), .01, -7), n=1.7)))
 @snd('boss_hurt', 4, -14, -2)
 def _(r): v = speed(V(('ぐうっ', 'がっ', 'ぬうっ', 'ぐああっ')[r.i], 82, .95), r.u(-8, -6)); v = env(sway(r, v, -4), [(0, 1), (.2, .8), (.7, 0)]); return tailcut(tight(layer((mo(bell(.7, 2.4, 1.2, 90 + r.i, False)), 0, -1), (conv(v, norm(decay(mo(bell(.6, 1.4, .8, 56, False)), .9))), 0, -4), (sat(v, 5), 0, -5), (decay(speed(s('sheet', r.i), -5), .7), 0, -6), n=2.4)))
-@snd('boss_fall', 1, -10, 3, stereo=True, ceil=-1, dur=(3, 9))
+@snd('boss_fall', 1, -10, 3, stereo=True, ceil=-1.6, dur=(3, 9))
 def _(r): 
     k = r.k; deb = [(speed(s('claves', k(4)), r.u(-20, -9)), t, -20 + r.u(-4, 3), r.u(-.7, .7)) for t in np.sort(r.r.uniform(.1, 2.6, 26))]; bl = [(small(r.u(700, 1900), 1.6, 300 + j), t, -16 - 3 * t, r.u(-.6, .6)) for j, t in enumerate(np.sort(r.r.uniform(.05, 2.4, 14)))]
     return fade(layer((st(hp(s('bd_big', 1), 42)[:S(3)]), 0, 0), (st(speed(s('sheet_hard', 2), -8)), 0, -2), (bell(1, 7.5, 1.4, 99), .02, 0), (st(speed(s('sheet_hard', 4), -6)), .42, -4), (st(hp(s('bd_open', 2), 42)), .42, -3), (st(cut(speed(s('chain_long'), -6), .5, 4, .05, 1.5)), .1, -7), *deb, *bl, n=8), .001, 2.2)

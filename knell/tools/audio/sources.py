@@ -4,7 +4,7 @@ import glob, os
 from dsp import read
 G = os.environ.get('KNELL_AUDIO_SRC', '/tmp/knell-audio-src')  # clones made by fetch_sources.sh
 VS = os.environ.get('KNELL_VSCO', '/home/user/sgossner/vsco-2-ce'); LU = os.environ.get('KNELL_LUANTI', '/home/user/luanti-org/minetest_game/mods')
-VC, SP, SC, KC, KT, KW, KH, KJ, PM = (f'{G}/{d}' for d in ('VCSL', 'SimonePiervergili-SoundEffects', 'supercontinent', 'karoryfer-bigcat.cello', 'karoryfer.war-tuba', 'karoryfer.weresax', 'Karoryfer.HorsePulse', 'kajahdus/konsa', 'sound-effects-library-weapons/samples'))
+VC, SP, SC, KC, KW, KH, KJ, PM = (f'{G}/{d}' for d in ('VCSL', 'SimonePiervergili-SoundEffects', 'supercontinent', 'karoryfer-bigcat.cello', 'karoryfer.weresax', 'Karoryfer.HorsePulse', 'kajahdus/konsa', 'sound-effects-library-weapons/samples'))
 LIB = {  # root: (name, author, licence, url)
     VS: ('VSCO 2 Community Edition', 'Versilian Studios (Sam Gossner, Simon Dalzell / Ivy Audio, Elan Hickler)', 'CC0 1.0', 'https://github.com/sgossner/VSCO-2-CE'),
     VC: ('Versilian Community Sample Library', 'Versilian Studios and contributors', 'CC0 1.0', 'https://github.com/sgossner/VCSL'),
@@ -12,7 +12,6 @@ LIB = {  # root: (name, author, licence, url)
     SP: ('Sound Effects', 'Simone Piervergili', 'CC0 1.0', 'https://github.com/NeoSoundFonts/SimonePiervergili-SoundEffects'),
     SC: ('supercontinent (etWater, etFieldfx, etDishes, etDrain)', 'the supercontinent ensemble', 'CC0 1.0', 'https://github.com/dktr0/supercontinent'),
     KC: ('Karoryfer x bigcat cello', 'Kamila Borowiak (cello), Karoryfer Lecolds, bigcat instruments', 'CC0 1.0', 'https://github.com/sfzinstruments/karoryfer-bigcat.cello'),
-    KT: ('War Tuba', 'Jakub Lewicki (tuba), Karoryfer Lecolds', 'CC0 1.0', 'https://github.com/sfzinstruments/karoryfer.war-tuba'),
     KW: ('Weresax', 'Karoryfer Lecolds', 'CC0 1.0', 'https://github.com/sfzinstruments/karoryfer.weresax'),
     KH: ('Horse Pulse (bass tagelharpa)', 'Karoryfer Lecolds', 'CC0 1.0', 'https://github.com/sfzinstruments/Karoryfer.HorsePulse'),
     KJ: ('Kajahdus: Konsa impulse responses', 'lehtoroni', 'CC0 1.0', 'https://github.com/lehtoroni/kajahdus'),

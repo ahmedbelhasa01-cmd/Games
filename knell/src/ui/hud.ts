@@ -108,7 +108,7 @@ export class Tutor {
     return id === 'move' ? true : id === 'strike' ? this.done.has('move') : id === 'roll' ? this.done.has('light') || near : id === 'lock' ? near && !p.lock : id === 'flask' ? p.hp < p.maxHp * 0.6 && p.flasks > 0 : id === 'weapon' ? p.owned.length > 1 : false; }
   update(dt: number, blocked: boolean) {
     const p = this.game.player; if (!p || !this.enabled) return; this.T += dt; const i = this.game.input; this.moved += p.control ? Math.hypot(i.move.x, i.move.y) * dt : 0; this.looked += Math.abs(i.look.x) + Math.abs(i.look.y); if (this.moved > 1.1) this.did('move'); if (this.looked > 0.9) this.did('look');
-    if (this.cur) { this.t += dt; const all = this.cur.parts.every(q => this.done.has(q.a)); if (all) this.busy += dt; if ((all && this.busy > 0.9) || this.t > 26 || blocked) { if (!blocked) this.cur.parts.forEach(q => this.done.add(q.a)); this.cur = null; this.gap = 1.4; this.put(null); } return; }
+    if (this.cur) { this.t += dt; const all = this.cur.parts.every(q => this.done.has(q.a)); if (all) this.busy += dt; if ((all && this.busy > 0.9) || this.t > 16 || blocked) { if (!blocked) this.cur.parts.forEach(q => this.done.add(q.a)); this.cur = null; this.gap = 1.4; this.put(null); } return; }
     if (blocked || !p.control || !p.alive || (this.gap -= dt) > 0) return; const order = ['flask', 'lock', 'move', 'strike', 'roll', 'weapon']; for (const id of order) { const l = LESSONS.find(l => l.id === id)!; if (l.parts.every(q => this.done.has(q.a)) || !this.wants(id)) continue; this.cur = l; this.t = this.busy = 0; this.put(l.parts.map(q => `<span data-a="${q.a}" class="${this.done.has(q.a) ? 'did' : ''}">{${q.a}}${q.t}</span>`).join('')); return; }
   }
 }

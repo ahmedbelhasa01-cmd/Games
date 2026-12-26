@@ -266,12 +266,12 @@ def wall(W, p0, p1, y0, top, th=0.9, openings=(), seed=0, course=(0.27, 0.40), l
                 up = not covered(lay[fc][j + 1] if j + 1 < len(lay[fc]) else [], a, b); dn = j > 0 and not covered(lay[fc][j - 1], a, b); la = round(a, 3) not in ends_; lb = round(b, 3) not in starts
                 if a < 0.01 and not ends[0]: la = False
                 if b > L - 0.01 and not ends[1]: lb = False
-                fr = bool(faces[fc]) or up
+                fr = bool(faces[fc]) or up; bk = not covered(lay[1 - fc][j], a, b)
                 if W.ground is not None:
-                    m_ = (a + b) / 2; g_ = max(W.ground(W.area, *(p0 + d * v_ + n * (half + .22))) for v_ in (a, b))
+                    m_ = (a + b) / 2; g_ = min(W.ground(W.area, *(p0 + d * v_ + n * (half + .22))) for v_ in (a, b))
                     if yb < g_ - .10: continue
-                if not (fr or up or dn or la or lb): continue
-                edge = up or dn or la or lb; dp = r.normal(0, out) + (0.022 if r.random() < 0.06 else 0) - (0.03 if r.random() < 0.05 else 0); loose = up and r.random() < 0.5; back = half - 0.02 if edge else 0.16; y_1 = yb - (r.uniform(0, 0.06) if up else 0); K = []
+                if not (fr or up or dn or la or lb or bk): continue
+                edge = up or dn or la or lb or bk; dp = r.normal(0, out) + (0.022 if r.random() < 0.06 else 0) - (0.03 if r.random() < 0.05 else 0); loose = up and r.random() < 0.5; back = half - 0.02 if edge else 0.16; y_1 = yb - (r.uniform(0, 0.06) if up else 0); K = []
                 for i in range(8):
                     s_ = b if i & 1 else a; y_ = y_1 if i & 2 else ya; z_ = half + dp if i & 4 else half - back
                     if up and i & 2: y_ += r.normal(0, 0.022); s_ += r.normal(0, 0.015); z_ += r.normal(0, 0.03) if i & 4 else 0
@@ -280,8 +280,8 @@ def wall(W, p0, p1, y0, top, th=0.9, openings=(), seed=0, course=(0.27, 0.40), l
                 K = np.array(K)
                 if up and .3 < b - a < 1.0 and r.random() < .16: g = r.choice([-1, 1]) * r.uniform(.08, .24); c = np.array([a if g > 0 else b, ya, half * .5]); K = (K - c) @ (rotY(r.normal(0, .12)) @ rotX(r.normal(0, .05)) @ rotZ(g * .8)).T + c - [0, .015, 0]
                 elif loose and r.random() < 0.6: c = K.mean(0); K = (K - c) @ (rotY(r.normal(0, 0.07)) @ rotX(r.normal(0, 0.035)) @ rotZ(r.normal(0, 0.03))).T + c; K[:, 1] += 0.01
-                w = r.uniform(0.009, 0.020, 8) * wmul; hit = r.random(8) < (0.42 if edge else chip); w[hit] *= r.uniform(2.0, 5.5, hit.sum()); w = np.minimum(w, 0.13); q = np.stack([p0[0] + d[0] * K[:, 0] + n[0] * K[:, 2], K[:, 1], p0[1] + d[1] * K[:, 0] + n[1] * K[:, 2]], -1); fl = [la, lb, dn, up, False, fr]
-                if np.dot(np.cross(q[1] - q[0], q[2] - q[0]), q[4] - q[0]) < 0: o = [1, 0, 3, 2, 5, 4, 7, 6]; q = q[o]; w = w[o]; fl = [lb, la, dn, up, False, fr]
+                w = r.uniform(0.009, 0.020, 8) * wmul; hit = r.random(8) < (0.42 if edge else chip); w[hit] *= r.uniform(2.0, 5.5, hit.sum()); w = np.minimum(w, 0.13); q = np.stack([p0[0] + d[0] * K[:, 0] + n[0] * K[:, 2], K[:, 1], p0[1] + d[1] * K[:, 0] + n[1] * K[:, 2]], -1); fl = [la, lb, dn, up, bk, fr]
+                if np.dot(np.cross(q[1] - q[0], q[2] - q[0]), q[4] - q[0]) < 0: o = [1, 0, 3, 2, 5, 4, 7, 6]; q = q[o]; w = w[o]; fl = [lb, la, dn, up, bk, fr]
                 W.hexa(q, fl, w, mat, area)
     # solid dark middle a hand's breadth inside the faces: what one sees through an open joint, and what throws the wall's shadow
     if proxy:
@@ -300,10 +300,10 @@ def wall(W, p0, p1, y0, top, th=0.9, openings=(), seed=0, course=(0.27, 0.40), l
                 if b_ - a_ < .06: continue
                 k = (round(a_, 2), round(b_, 2), c0, c1); lo = live.pop(k, None); lo = ys[j] - (.004 if j else 0) if lo is None else lo
                 if full: nxt[k] = lo
-                else: corebox(W, p0, d, nx, a_, b_, lo, ys[j + 1] - .05, -(th / 2 - .05) if c1 else -.02, th / 2 - .05 if c0 else .02, area)
-            for (a_, b_, c0, c1), lo in live.items(): corebox(W, p0, d, nx, a_, b_, lo, ys[j] + .004, -(th / 2 - .05) if c1 else -.02, th / 2 - .05 if c0 else .02, area)
+                else: corebox(W, p0, d, nx, a_, b_, lo, ys[j + 1] - .05, -(th / 2 - .05) if c1 else .06, th / 2 - .05 if c0 else -.06, area)
+            for (a_, b_, c0, c1), lo in live.items(): corebox(W, p0, d, nx, a_, b_, lo, ys[j] + .004, -(th / 2 - .05) if c1 else .06, th / 2 - .05 if c0 else -.06, area)
             live = nxt
-        for (a_, b_, c0, c1), lo in live.items(): corebox(W, p0, d, nx, a_, b_, lo, ys[-1] - .05, -(th / 2 - .05) if c1 else -.02, th / 2 - .05 if c0 else .02, area)
+        for (a_, b_, c0, c1), lo in live.items(): corebox(W, p0, d, nx, a_, b_, lo, ys[-1] - .05, -(th / 2 - .05) if c1 else .06, th / 2 - .05 if c0 else -.06, area)
     if core:
         for s_ in np.arange(0.2, L - 0.1, 0.42):
             on = [j for j in range(len(ys) - 1) if any(x + .06 < s_ < y - .06 for R_ in (lay[0][j], lay[1][j]) for x, y in R_)]
@@ -315,6 +315,9 @@ _PF = np.array([(0, 2, 3), (0, 3, 1), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4)
 def corebox(W, p0, d, nx, a, b, y0, y1, z0, z1, area=None): proxybox(W, [(p0[0] + d[0] * s_ + nx[0] * z_, y_, p0[1] + d[1] * s_ + nx[1] * z_) for z_ in (z0, z1) for y_ in (y0, y1) for s_ in (a, b)], area)
 def proxybox(W, q, area=None):
     q = np.asarray(q, float); F = _PF[:, ::-1] if np.dot(np.cross(q[1] - q[0], q[2] - q[0]), q[4] - q[0]) < 0 else _PF; W.buf('core', area).add(q, np.tile([0, 1., 0], (8, 1)), np.zeros((8, 2)), (.5, 0), F)
+def web(W, k, area=None):
+    """vault cell: k[:4] outer, k[4:] inner corners. Face and both cross ends are stone; the core keeps to the outer half"""
+    k = np.asarray(k, float); W.hexa(k, (1, 1, 1, 1, 0, 1), .012, area=area); q = k.copy(); q[4:] = k[4:] + (k[:4] - k[4:]) * .35; proxybox(W, q, area)
 def proxy_aabb(W, x0, x1, y0, y1, z0, z1): proxybox(W, [(x, y, z) for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)])
 
 # ---------------------------------------------------------------- clustered piers
@@ -373,10 +376,12 @@ def breakup(W, q, r, y, w, depth, mat, tilt, dy, area, sides, crack=0.16, chips=
             if r.random() < chips and min(la, lc) > 0.25: ca, cc = r.uniform(.02, .11), r.uniform(.02, .11); s2 += [tuple(b + (a - b) / la * ca), tuple(b + (c2 - b) / lc * cc)]
             else: s2.append(tuple(b))
         W.slab(s2, y, w, depth, mat, tilt * (1.6 if len(parts) > 1 else 1), dy, area, sides=sides, rnd=rn)
-def paving(W, x0, x1, z0, z1, y, seed=0, row=(0.55, 0.85), length=(0.6, 1.25), mat='flag', miss=0.0, crack=0.16, axis='z', area=None, clipf=None, tilt=0.006, dy=0.006, gap=0.007, w=0.016, yf=None, missf=None, depth=0.1, bed=None):
+def paving(W, x0, x1, z0, z1, y, seed=0, row=(0.55, 0.85), length=(0.6, 1.25), mat='flag', miss=0.0, crack=0.16, axis='z', area=None, clipf=None, tilt=0.006, dy=0.006, gap=0.007, w=0.016, yf=None, missf=None, depth=0.1, bed=None, silt=None):
     """irregular coursed flags; rows advance along axis. clipf(poly)->poly trims to a shape. yf(x,z)->height"""
     bed = bed if bed is not None else (.13 if miss > 0 or missf is not None else .05)
     if bed and not clipf and yf is None: proxy_aabb(W, x0 - .02, x1 + .02, y - .34, y - bed, z0 - .02, z1 + .02)
+    if silt if silt is not None else (miss > 0 and bed and not clipf and yf is None):      # where a slab is gone there is silt, not a hole
+        nx_, nz_ = max(2, int((x1 - x0) / .7) + 1), max(2, int((z1 - z0) / .7) + 1); X_, Z_ = np.meshgrid(np.linspace(x0, x1, nx_), np.linspace(z0, z1, nz_), indexing='ij'); W.surf(np.stack([X_, y - .065 + .03 * fbm(X_ * 1.1, Z_ * 1.1, 2, 9), Z_], -1), 'silt', area, flip=True)
     r = rng(5000 + seed); u0, u1, v0, v1 = (z0, z1, x0, x1) if axis == 'z' else (x0, x1, z0, z1); u = u0; out = []
     while u < u1 - 0.05:
         e = u + r.uniform(*row); e = u1 if u1 - e < 0.35 else e; v = v0; first = True

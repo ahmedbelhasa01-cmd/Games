@@ -20,7 +20,7 @@ export class BossBot {
   delay = 15; private seen: Seen[] = []; private frame = 0; private plan: { f: number; dir: number }[] = []; private knownKey = ''; private knownWaves = new WeakSet<object>(); hits = 0; private lastAtkF = -99; private ringF = -99; private second: { f: number; f0: number; r0: number; w: number; v: number }[] = []; private rollF = -99; rolls = 0; log: string[] = [];
   constructor(private g: Game, private boss: Ormund, private opts: { punish?: number } = {}) {}
   /** camera-relative stick for a world direction */
-  private stick(yaw: number, k = 1): V2 { const d = angleDiff(this.g.cam.yaw, yaw); return [-Math.sin(d) * k, Math.cos(d) * k]; }
+  private stick(yaw: number, k = 1): V2 { const d = angleDiff(this.g.cam.stickYaw, yaw); return [-Math.sin(d) * k, Math.cos(d) * k]; }
   tick(): ScriptInput {
     const g = this.g, p = g.player, b = this.boss, H = g.hazards; const f = this.frame++; this.seen.push({ atk: b.atk?.def.id ?? null, t: b.atk?.t ?? 0, state: b.state, waves: H.waves.map(w => ({ x: w.pos.x, z: w.pos.z, r: w.r, speed: w.speed, maxR: w.maxR, width: w.width, key: w })), falls: H.falls.map(q => ({ x: q.pos.x, z: q.pos.z, t: q.t, radius: q.radius })), burns: H.burns.map(q => ({ x: q.pos.x, z: q.pos.z, radius: q.radius })), bx: b.pos.x, bz: b.pos.z });
     if (this.seen.length > this.delay + 1) this.seen.shift(); if (!p.lock && b.hittable && b.alive && f % 20 === 0) return { press: ['lock'] }; const s = this.seen[0]; if (this.seen.length <= this.delay) return {};
@@ -52,7 +52,7 @@ export class RunBot {
   private seen: { id: number; atk: string | null; t: number; x: number; z: number }[][] = []; private f = 0; private known = new Map<number, string>(); private plan: { f: number; dir: number }[] = []; private i = 0; private goals: Goal[] = []; private stuck = 0; private lastPos = [0, 0]; boss: BossBot | null = null; events: string[] = []; private wasDead = false; private drinkF = -999;
   constructor(private flow: any, private g: Game) { this.route(); }
   private note(s: string) { this.events.push(`${this.g.time.toFixed(1)} ${s}`); }
-  private stick(yaw: number, k = 1): V2 { const d = angleDiff(this.g.cam.yaw, yaw); return [-Math.sin(d) * k, Math.cos(d) * k]; }
+  private stick(yaw: number, k = 1): V2 { const d = angleDiff(this.g.cam.stickYaw, yaw); return [-Math.sin(d) * k, Math.cos(d) * k]; }
   private route() {
     const fl = this.flow, w = fl.k.world, open = () => w.gate.isOpen, own = (s: string) => this.g.player.owned.includes(s); const G: Goal[] = []; const go = (...p: [number, number][]) => p.forEach(q => G.push({ go: q }));
     go([0, -1.5]); if (!fl.lit) G.push({ use: 'vigil' }, { until: () => fl.lit && this.g.player.state === 'move' });

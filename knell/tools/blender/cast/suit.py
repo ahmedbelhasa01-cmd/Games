@@ -63,6 +63,9 @@ class Suit:
     def coif(s, mat, n=420, z=1.47):
         """dark filler under hoods and helms, from the mannequin's head"""
         hd = duplicate(s.man, 'coif'); v = verts(hd); c = jp('head') + [0, .006, .10]; k = .84 + .16 * sstep(-.07, -.12, v[:, 2] - c[2]); set_verts(hd, c + (v - c) * k[:, None]); keep_faces(hd, lambda c: c[:, 2] > z); set_mat(hd, mat); decimate(hd, n); s.unwrap(hd); smooth(hd); s.objs.append(hd); return hd
+    def bust(s, mat, lo=1.24, hi=1.56, w=.15, n=500):
+        """bare chest and throat under an open collar"""
+        o = duplicate(s.man, 'bust'); keep_faces(o, lambda c: (c[:, 2] > lo) & (c[:, 2] < hi) & (np.abs(c[:, 0]) < w)); set_verts(o, verts(o) - vnormals(o) * .004); set_mat(o, mat); decimate(o, n); s.unwrap(o); smooth(o); s.objs.append(o); return o
     def torso(s): m = duplicate(s.man, 'torso'); W = weight_matrix(m, BONES); a = sum(W[:, i] for i, n in enumerate(BONES) if any(k in n for k in ('arm', 'hand', 'index', 'middle', 'ring', 'pinky', 'thumb'))); bm = bmesh.new(); bm.from_mesh(m.data); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[v for v in bm.verts if a[v.index] > 0.75], context='VERTS'); bm.to_mesh(m.data); bm.free(); m.hide_render = True; return m
     def wrap(s, tree, a, b, t0, t1, turns, w, seed, mat, cross=False, off=0.0025, thick=0.0026, seg=12): A, B = jp(a), jp(b); return s.mesh(spiral(tree, A + (B - A) * t0, A + (B - A) * t1, turns, w, off, thick, seg, seed=seed, cross=cross), mat, None, 'wrap', 1)
     def panel(s, tree, pre, xs, front, z, L, mat, amp=.010, seed=0, cols=5, rows=6, flare=.03, off=.018, yc=.03, drop=.10, fine=(17, 13), pleats=2.4, reach=None, hem_=None, **kw):
@@ -100,7 +103,7 @@ class Suit:
             if '_h' not in o.data.attributes: hem(o, 0, 9)
             for a in ('_r', '_c', 'sharp_face'):
                 if a in o.data.attributes: o.data.attributes.remove(o.data.attributes[a])
-        s.man.hide_render = True; o = join(s.objs, nm); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4]); bm.to_mesh(o.data); bm.free(); s.pack(o, w, h); log(nm, 'tris', tris(o), 'bones', NB + len(s.cb))
+        s.man.hide_render = True; o = join(s.objs, nm); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4]); bm.to_mesh(o.data); bm.free(); s.pack(o, w, h); tc = np.bincount(np.rint(get_mat(o)).astype(int), weights=[p.loop_total - 2 for p in o.data.polygons]).astype(int); log('by material', {i: int(k) for i, k in enumerate(tc) if k}); log(nm, 'tris', tris(o), 'bones', NB + len(s.cb))
         g = gbuffer(o, w, h, ('_h',)); g['AO'] = s.occlusion(o, w, h, ao, g['M'], tuple(double) + tuple(sheer)); g['E'] = np.clip(bake_edge(o, w, h, edge) * 3.5, 0, 1); f = g['fill']; p = g['P'][f]; n = len(p); log('baked; texels', n, 'per metre', round(math.sqrt(g['cov'].sum() / sum(q.area for q in o.data.polygons))))
         c = np.full((n, 3), 0.2, F32); r = np.ones(n, F32); m = np.zeros(n, F32); H = np.zeros(n, F32); al = np.ones(n, F32); yy, xx = np.nonzero(f); d = sum(q.area for q in o.data.polygons); den = math.sqrt(g['cov'].sum() / d)
         def put(sel, res, a=None): c[sel], r[sel], m[sel], H[sel] = res; (al.__setitem__(sel, a) if a is not None else None)

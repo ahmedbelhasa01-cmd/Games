@@ -1,4 +1,4 @@
-"""build.py sfx [ids..] | pack | music | voice | amb | ir - renders into $KNELL_AUDIO_OUT (wav), then packs public/audio."""
+"""build.py sfx [ids..] | pack | music [cues..] | voice | space - renders into $KNELL_AUDIO_OUT (wav), then packs public/audio. All of it: build.sh"""
 import json, os, subprocess, sys, time
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np, soundfile as sf

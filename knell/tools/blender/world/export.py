@@ -1,6 +1,7 @@
 """Bakes ambient occlusion into the vertices with Cycles, cuts the world into frustum-cullable chunks and writes raw GLBs; pack.mjs compresses them."""
 import json, struct, os, time, math, numpy as np
 from geo import nrm
+from dims import D
 UVS = 32.0; UVO = 1.0                                                              # uv stored as (uv + 1) / 32 in 16 bits
 def bake_ao(P, N, F, occ, dist=2.2, samples=24, threads=2):
     """per-vertex occlusion 0..1. occ: list of (P, F) that only block"""
@@ -56,7 +57,8 @@ def clean(p, name):
     acc = np.zeros_like(P); [np.add.at(acc, F[:, k], g) for k in range(3)]; ln = np.linalg.norm(N, axis=1); bad = ~np.isfinite(N).all(1) | (ln < .5); N[bad] = acc[bad]; ln = np.linalg.norm(N, axis=1); z = ~(ln > 1e-12); N[z] = [0, 1, 0]; N = N / np.linalg.norm(N, axis=1, keepdims=True)
     assert np.isfinite(P).all() and np.isfinite(U).all() and np.isfinite(C).all(), name; assert np.isfinite(N).all() and np.abs(np.linalg.norm(N, axis=1) - 1).max() < 1e-6, name; return P, N, U, C, F
 # room sets: what lies inside these boxes is exported apart (area name + i), so level.ts can drop it when no wall opening shows it
-ROOM = dict(A=(-4.68, 4.68, -8.15, 6.0, -2, 8.0), B=(-11.12, 11.12, 7.05, 33.95, -4, .9), C=(15.88, 34.12, 18.88, 37.12, -7, .5), D=(15.38, 34.62, 39.88, 66.12, -7, 6.15))
+WD = D['wall'] - .22
+ROOM = dict(A=(-5.2, 5.2, -8.75, 6.0, -2, 8.0), B=(-11.8, 11.8, 7.05, 33.95, -4, .9), C=(15.2, 34.8, 18.2, 37.12, -7, .5), D=(15.5 - WD, 34.5 + WD, 40 - WD, 66 + WD, -7, 6.15))      # out to a hand's breadth inside the outer face, so that reveals stay with the room
 def rooms(keys, parts):
     K, Q = [], []
     for (area, mat), p in zip(keys, parts):

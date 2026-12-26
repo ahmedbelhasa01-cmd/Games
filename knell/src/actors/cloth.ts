@@ -56,7 +56,7 @@ export class Cloth {
   private used: Int16Array; private bm: Float64Array; private is: Int32Array; private ib: Int16Array; private io: Float64Array; private inn: Float64Array;
   private free: Int16Array; private inv: Float64Array; private drv: Float64Array; private back: Float64Array | null; private reach: Float64Array; private teth: Float64Array; private tethI: Int16Array;
   private ci: Int16Array; private cj: Int16Array; private len2: Float64Array; private L2: Float64Array; private wa: Float64Array; private wb: Float64Array;
-  private cap: { a: number; b: number; r: number; r2: number }[] = []; private co: Float64Array; private c0: Float64Array; private c1: Float64Array; private pk: Int16Array; private pi: Int16Array; private np = 0;
+  private cap: { a: number; b: number; r: number; r2: number }[] = []; private co: Float64Array; private c0: Float64Array; private c1: Float64Array; private pk: Int16Array; private pi: Int16Array; private pd: Float64Array; private np = 0; /** how deep a point already sits in a capsule at rest: fighting that would shake it for ever */ private deep: Float64Array;
   /** inverse rest frames, 3x3 row by row */ private restI: Float64Array; private m: Float64Array; private lp = new Vector3(1e9, 0, 0); private lyaw = 0; private scale = 0; private time = 0; private dirty = true;
   constructor(public rig: Rig, public s: ClothSpec, public bones: Bone[] = []) {
     const n = (this.n = s.rows * s.cols), n3 = n * 3; this.x = D64(n3); this.vel = D64(n3); this.p = D64(n3); this.t0 = D64(n3); this.t1 = D64(n3); this.nrm = D64(n3); this.tn = D64(n3); this.m = D64(n3); this.inv = D64(n); this.drv = D64(n); this.reach = Float64Array.from(s.reach); this.back = s.back === undefined ? null : D64(n); const bk = s.back as number | ArrayLike<number> | undefined; if (this.back) for (let i = 0; i < n; i++) this.back[i] = typeof bk === 'number' ? bk : bk![i];
@@ -70,7 +70,9 @@ export class Cloth {
     }
     const slot = (b: number) => { let u = used.indexOf(b); if (u < 0) u = used.push(b) - 1; return u; }; const caps = s.caps ?? BODY_CAPS, sk = s.skinT ?? 0.012; this.co = D64(caps.length * 6);
     caps.forEach((c, k) => { const a = rig.i(c.a), b = rig.i(c.b ?? c.a); this.cap.push({ a: slot(a), b: slot(b), r: c.r + sk, r2: (c.r2 ?? c.r) + sk }); v.set(...(c.oa ?? [0, 0, 0])).applyQuaternion(qa.copy(rq[a]).invert()).toArray(this.co, k * 6); v.set(...(c.ob ?? [0, 0, 0])).applyQuaternion(qa.copy(rq[b]).invert()).toArray(this.co, k * 6 + 3); });
-    this.c0 = D64(caps.length * 6); this.c1 = D64(caps.length * 6); this.pk = new Int16Array(caps.length * n); this.pi = new Int16Array(caps.length * n); this.used = Int16Array.from(used); this.bm = D64(used.length * 12); this.is = Int32Array.from(is); this.ib = Int16Array.from(ib); this.io = Float64Array.from(io); this.inn = Float64Array.from(inn); this.free = Int16Array.from([...Array(n).keys()].filter(i => this.inv[i]));
+    this.c0 = D64(caps.length * 6); this.c1 = D64(caps.length * 6); this.pk = new Int16Array(caps.length * n); this.pi = new Int16Array(caps.length * n); this.pd = D64(caps.length * n); this.deep = D64(caps.length * n); const most = s.cols === 1 ? 1 : 0.015;
+    caps.forEach((c, k) => { const a = rp[rig.i(c.a)].clone().add(v.set(...(c.oa ?? [0, 0, 0]))), b = rp[rig.i(c.b ?? c.a)].clone().add(v.set(...(c.ob ?? [0, 0, 0]))).sub(a), L2 = b.lengthSq() || 1e-9; for (let i = 0; i < n; i++) { v.set(s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]).sub(a); const t = Math.min(1, Math.max(0, v.dot(b) / L2)), d = v.addScaledVector(b, -t).length(); this.deep[k * n + i] = Math.min(most, Math.max(0, this.cap[k].r + (this.cap[k].r2 - this.cap[k].r) * t - d)); } });
+    this.used = Int16Array.from(used); this.bm = D64(used.length * 12); this.is = Int32Array.from(is); this.ib = Int16Array.from(ib); this.io = Float64Array.from(io); this.inn = Float64Array.from(inn); this.free = Int16Array.from([...Array(n).keys()].filter(i => this.inv[i]));
     // constraints
     const ci: number[] = [], cj: number[] = [], len: number[] = [], wa: number[] = [], wb: number[] = []; const d = (a: number, b: number) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]); const add = (a: number, b: number, k: number) => { const t = this.inv[a] + this.inv[b]; if (t === 0 || k <= 0) return; ci.push(a * 3); cj.push(b * 3); len.push(d(a, b) ** 2); wa.push((k * this.inv[a]) / t * 2); wb.push((k * this.inv[b]) / t * 2); };
     const { rows: R, cols: C } = s; const at = (r: number, c: number) => (r < 0 || r >= R ? -1 : s.loop ? r * C + ((c + C) % C) : c < 0 || c >= C ? -1 : r * C + c); const wrap = !!s.loop && C > 2;
@@ -132,11 +134,11 @@ export class Cloth {
   private settle(pos: Vector3, yaw: number, steps: number) { this.x.set(this.t1); this.vel.fill(0); this.hold(pos, yaw); for (let k = 0; k < steps; k++) { if (k % 3 === 0) this.near(); this.sub(1 / 60, 1, pos.y, yaw); } this.vel.fill(0); this.write(pos, yaw); }
   /** which points can meet which capsule before the next update */
   private near() {
-    const { x, free, cap, c0, c1, pk, pi, scale: sc } = this, nf = free.length; let np = 0, x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9; for (let f = 0; f < nf; f++) { const i = free[f] * 3, a = x[i], b = x[i + 1], c = x[i + 2]; if (a < x0) x0 = a; if (a > x1) x1 = a; if (b < y0) y0 = b; if (b > y1) y1 = b; if (c < z0) z0 = c; if (c > z1) z1 = c; }
+    const { x, free, cap, c0, c1, pk, pi, pd, deep, n, scale: sc } = this, nf = free.length; let np = 0, x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9; for (let f = 0; f < nf; f++) { const i = free[f] * 3, a = x[i], b = x[i + 1], c = x[i + 2]; if (a < x0) x0 = a; if (a > x1) x1 = a; if (b < y0) y0 = b; if (b > y1) y1 = b; if (c < z0) z0 = c; if (c > z1) z1 = c; }
     for (let k = 0; k < cap.length; k++) {
       const o = k * 6, ax = c1[o], ay = c1[o + 1], az = c1[o + 2], ex = c1[o + 3], ey = c1[o + 4], ez = c1[o + 5], mv = Math.max(Math.abs(ax - c0[o]) + Math.abs(ay - c0[o + 1]) + Math.abs(az - c0[o + 2]), Math.abs(ex - c0[o + 3]) + Math.abs(ey - c0[o + 4]) + Math.abs(ez - c0[o + 5])), r = Math.max(cap[k].r, cap[k].r2) * sc + LEAN + mv;
       if (Math.max(ax, ex) + r < x0 || Math.min(ax, ex) - r > x1 || Math.max(ay, ey) + r < y0 || Math.min(ay, ey) - r > y1 || Math.max(az, ez) + r < z0 || Math.min(az, ez) - r > z1) continue; const bx = ex - ax, by = ey - ay, bz = ez - az, ib = 1 / (bx * bx + by * by + bz * bz || 1e-9), r2 = r * r;
-      for (let f = 0; f < nf; f++) { const i = free[f] * 3, qx = x[i] - ax, qy = x[i + 1] - ay, qz = x[i + 2] - az; let t = (qx * bx + qy * by + qz * bz) * ib; t = t < 0 ? 0 : t > 1 ? 1 : t; const dx = qx - bx * t, dy = qy - by * t, dz = qz - bz * t; if (dx * dx + dy * dy + dz * dz < r2) { pk[np] = k; pi[np++] = i; } }
+      for (let f = 0; f < nf; f++) { const i = free[f] * 3, qx = x[i] - ax, qy = x[i + 1] - ay, qz = x[i + 2] - az; let t = (qx * bx + qy * by + qz * bz) * ib; t = t < 0 ? 0 : t > 1 ? 1 : t; const dx = qx - bx * t, dy = qy - by * t, dz = qz - bz * t; if (dx * dx + dy * dy + dz * dz < r2) { pk[np] = k; pd[np] = deep[k * n + free[f]] * sc; pi[np++] = i; } }
     }
     this.np = np;
   }
@@ -164,10 +166,10 @@ export class Cloth {
     }
   }
   private collide(u: number, floor: number) {
-    const { x, p, cap, c0, c1, pk, pi, np, free, scale: sc } = this, fl = floor + 0.012, w1 = 1 - u; let last = -1, ax = 0, ay = 0, az = 0, bx = 0, by = 0, bz = 0, ib = 0, r1 = 0, dr = 0;
+    const { x, p, cap, c0, c1, pk, pi, pd, np, free, scale: sc } = this, fl = floor + 0.012, w1 = 1 - u; let last = -1, ax = 0, ay = 0, az = 0, bx = 0, by = 0, bz = 0, ib = 0, r1 = 0, dr = 0;
     for (let q = 0; q < np; q++) {
       const k = pk[q], i = pi[q]; if (k !== last) { last = k; const o = k * 6; ax = c0[o] * w1 + c1[o] * u; ay = c0[o + 1] * w1 + c1[o + 1] * u; az = c0[o + 2] * w1 + c1[o + 2] * u; bx = c0[o + 3] * w1 + c1[o + 3] * u - ax; by = c0[o + 4] * w1 + c1[o + 4] * u - ay; bz = c0[o + 5] * w1 + c1[o + 5] * u - az; ib = 1 / (bx * bx + by * by + bz * bz || 1e-9); r1 = cap[k].r * sc; dr = (cap[k].r2 - cap[k].r) * sc; }
-      const qx = x[i] - ax, qy = x[i + 1] - ay, qz = x[i + 2] - az; let t = (qx * bx + qy * by + qz * bz) * ib; t = t < 0 ? 0 : t > 1 ? 1 : t; const dx = qx - bx * t, dy = qy - by * t, dz = qz - bz * t, r = r1 + dr * t, d2 = dx * dx + dy * dy + dz * dz; if (d2 >= r * r || d2 < 1e-10) continue; const f = r / Math.sqrt(d2) - 1; let X = x[i] + dx * f, Y = x[i + 1] + dy * f, Z = x[i + 2] + dz * f; x[i] = X + (p[i] - X) * 0.12; x[i + 1] = Y + (p[i + 1] - Y) * 0.12; x[i + 2] = Z + (p[i + 2] - Z) * 0.12;
+      const qx = x[i] - ax, qy = x[i + 1] - ay, qz = x[i + 2] - az; let t = (qx * bx + qy * by + qz * bz) * ib; t = t < 0 ? 0 : t > 1 ? 1 : t; const dx = qx - bx * t, dy = qy - by * t, dz = qz - bz * t, r = r1 + dr * t - pd[q], d2 = dx * dx + dy * dy + dz * dz; if (r <= 0 || d2 >= r * r || d2 < 1e-10) continue; const f = r / Math.sqrt(d2) - 1; let X = x[i] + dx * f, Y = x[i + 1] + dy * f, Z = x[i + 2] + dz * f; x[i] = X + (p[i] - X) * 0.12; x[i + 1] = Y + (p[i + 1] - Y) * 0.12; x[i + 2] = Z + (p[i + 2] - Z) * 0.12;
     }
     for (let f = 0; f < free.length; f++) { const i = free[f] * 3; if (x[i + 1] < fl) { x[i + 1] = fl; x[i] += (p[i] - x[i]) * 0.4; x[i + 2] += (p[i + 2] - x[i + 2]) * 0.4; } }
   }

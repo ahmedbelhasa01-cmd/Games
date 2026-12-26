@@ -125,7 +125,7 @@ def processional():
     for s in (1, -1): W.box((s * 3.05, -1.55, 33.72), (.5, .5, .42), (1, 1, 0, 1, 1, 1), .03, chip=.3); W.box((s * 3.05, -.98, 33.72), (.58, .08, .5), w=.03, chip=.3)
     saintat(3.05, -.9, 33.70, PI + .1, 2, 1.12); saintat(-3.05, -.9, 33.70, PI - .12, 0, 1.12, (0, .05))
     stairs(W, 'z', B['st0'], B['st1'], 0, -2, 12, -B['sthalf'], B['sthalf'], 1)
-    path = lambda a, b, y, sd: paving(W, -B['path'], B['path'], a, b, y, sd, bed=.11, miss=.06, row=(.6, .9), length=(.7, 1.3), tilt=.012, dy=.010); path(7.0, 14.0, 0, 21); path(18.0, 35.45, -2, 22); paving(W, -5.0, 5.0, 13.1, 14.0, 0, 23, miss=.10, tilt=.012); paving(W, -5.0, 5.0, 18.0, 18.9, -2, 24, miss=.12, tilt=.012); paving(W, 6.4, 11.4, 23.8, 26.2, -2, 25, miss=.12, axis='x', tilt=.012)
+    path = lambda a, b, y, sd: paving(W, -B['path'], B['path'], a, b, y, sd, bed=.11, silt=False, miss=.06, row=(.6, .9), length=(.7, 1.3), tilt=.012, dy=.010); path(7.0, 14.0, 0, 21); path(18.0, 35.45, -2, 22); paving(W, -5.0, 5.0, 13.1, 14.0, 0, 23, miss=.10, silt=False, tilt=.012); paving(W, -5.0, 5.0, 18.0, 18.9, -2, 24, miss=.12, silt=False, tilt=.012); paving(W, 6.4, 11.4, 23.8, 26.2, -2, 25, miss=.12, silt=False, axis='x', tilt=.012)
     # the dead in rows, every one with a bell that cannot ring
     for (xs, zs) in (((3.9, 5.7, 7.5, 9.2), (9.2, 11.3)), ((-3.8, -5.6, -7.4, -9.1), (9.0, 11.2, 13.0)), ((3.7, 5.4, 7.1, 8.9), (20.4, 22.4)), ((4.0, 5.9, 7.8, 9.4), (28.4, 30.4, 32.2)), ((-3.7, -5.0), (20.0, 22.4, 24.8, 31.4)), ((-8.8, -7.2), (30.6, 32.4))):
         for a in xs:
@@ -241,7 +241,7 @@ def cloister():
     for i in range(12):
         xa, xb = 11.95 + i * .345, 11.95 + (i + 1) * .345; ya = -2 - max(0, xa - BC['xs']) / 4.5 * 3
         P, N = arch_pts(1.24, 1.75, 3.2, 6)
-        for j in range(len(P) - 1): k = np.array([(xa, ya + P[j, 1] + .2 * N[j, 1], 25 + P[j, 0] + .2 * N[j, 0]), (xb, ya + P[j, 1] + .2 * N[j, 1], 25 + P[j, 0] + .2 * N[j, 0]), (xa, ya + P[j + 1, 1] + .2 * N[j + 1, 1], 25 + P[j + 1, 0] + .2 * N[j + 1, 0]), (xb, ya + P[j + 1, 1] + .2 * N[j + 1, 1], 25 + P[j + 1, 0] + .2 * N[j + 1, 0]), (xa, ya + P[j, 1], 25 + P[j, 0]), (xb, ya + P[j, 1], 25 + P[j, 0]), (xa, ya + P[j + 1, 1], 25 + P[j + 1, 0]), (xb, ya + P[j + 1, 1], 25 + P[j + 1, 0])]); k = k if np.dot(np.cross(k[1] - k[0], k[2] - k[0]), k[4] - k[0]) > 0 else k[[1, 0, 3, 2, 5, 4, 7, 6]]; W.hexa(k, (0, 0, 0, 0, 0, 1), .012); proxybox(W, k)
+        for j in range(len(P) - 1): k = np.array([(xa, ya + P[j, 1] + .36 * N[j, 1], 25 + P[j, 0] + .36 * N[j, 0]), (xb, ya + P[j, 1] + .36 * N[j, 1], 25 + P[j, 0] + .36 * N[j, 0]), (xa, ya + P[j + 1, 1] + .36 * N[j + 1, 1], 25 + P[j + 1, 0] + .36 * N[j + 1, 0]), (xb, ya + P[j + 1, 1] + .36 * N[j + 1, 1], 25 + P[j + 1, 0] + .36 * N[j + 1, 0]), (xa, ya + P[j, 1], 25 + P[j, 0]), (xb, ya + P[j, 1], 25 + P[j, 0]), (xa, ya + P[j + 1, 1], 25 + P[j + 1, 0]), (xb, ya + P[j + 1, 1], 25 + P[j + 1, 0])]); web(W, k)
     proxy_aabb(W, 12, 16, -1.0, 1.2, z0 - .8, z1 + .8) if False else None
     x0, x1, z0, z1 = C['x0'], C['x1'], C['z0'], C['z1']; tp = lambda seed, base=-.1, amp=.3: ruin([(0, base), (20, base)], amp, seed)
     wz(z0 - 1, z1 + 1, x0 - .5, y - .4, ruin([(0, .5), (20, .55)], .2, 61), th=1.0, openings=[dict(s=7.0, half=1.2, y0=y - .4, spring=-2.75, apex=-1.35, ring=.32)], seed=151); arch(W, (x0 - .5, 25), (0, 1), 1.2, -2.75, -1.35, 1.02, .32, 'rich', .3, jamb=y)
@@ -251,7 +251,7 @@ def cloister():
     P, N = arch_pts(1.3, -2.9, -1.5, 7)
     for i in range(5):
         za, zb = z1 + .6 + i * .42, z1 + .6 + (i + 1) * .42
-        for j in range(len(P) - 1): k = np.array([(25 + P[a, 0] + o * N[a, 0], P[a, 1] + o * N[a, 1], zz) for o in (.25, 0) for a in (j, j + 1) for zz in (za, zb)]); k = k if np.dot(np.cross(k[1] - k[0], k[2] - k[0]), k[4] - k[0]) > 0 else k[[1, 0, 3, 2, 5, 4, 7, 6]]; W.hexa(k, (0, 0, 0, 0, 0, 1), .012)
+        for j in range(len(P) - 1): k = np.array([(25 + P[a, 0] + o * N[a, 0], P[a, 1] + o * N[a, 1], zz) for o in (.25, 0) for a in (j, j + 1) for zz in (za, zb)]); web(W, k)
     paving(W, 23.7, 26.3, z1, CD['z1'], y, 71)
     gx0, gx1, gz0, gz1 = C['gx0'], C['gx1'], C['gz0'], C['gz1']; rg = dict(row=(.6, .9), length=(.65, 1.2)); paving(W, x0, x1, z0, gz0 + .2, y, 72, axis='x' if 0 else 'z', **rg); paving(W, x0, x1, gz1 - .2, z1, y, 73, **rg); paving(W, x0, gx0 + .2, gz0 + .2, gz1 - .2, y, 74, axis='x', **rg); paving(W, gx1 - .2, x1, gz0 + .2, gz1 - .2, y, 75, axis='x', **rg)
     # garth: drowned lawn under a hand of water

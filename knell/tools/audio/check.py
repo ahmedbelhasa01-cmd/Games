@@ -20,13 +20,15 @@ def seam(k, x, a, b, grid):
     i, j = S(a), S(b); y = np.concatenate([x[i:j], x[i:i + SR]]); n = j - i; J = np.array(jump(y, n)); G = np.array([jump(y, g) for g in grid(n)]); hi = np.percentile(G, 95, axis=0); r = f'seam level {J[0]:.1f} dB (inside {np.median(G[:, 0]):.1f}, p95 {hi[0]:.1f})  spectrum {J[1]:.1f} ({np.median(G[:, 1]):.1f}, {hi[1]:.1f})  step {J[2]:.4f} ({hi[2]:.4f})'
     return r + (fail(k, 'seam') if (J[0] > hi[0] + .5 or J[1] > hi[1] + .5 or J[2] > max(hi[2] * 2, .02)) else '')
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import sfx
-size = sum(os.path.getsize(f) for f in glob.glob(PUB + '/**/*', recursive=True) if os.path.isfile(f)); banks = {k: dec(f) for k, f in m['banks'].items()}; rows = {}
+size = sum(os.path.getsize(f) for f in glob.glob(PUB + '/**/*', recursive=True) if os.path.isfile(f)); banks = {k: dec(f) for k, f in m['banks'].items()}; NOW = ('step_', 'srf_', 'kind_', 'block', 'guard_', 'clang', 'swing_light', 'swing_heavy', 'swing_pike', 'swing_claw', 'swing_spade', 'hit_', 'roll', 'ui_', 'lock', 'thud', 'slam', 'stomp', 'toll', 'drink')  # what answers a button or a blow must be audible at once, not only begin
+rise = lambda x: np.argmax(np.abs(st(x)).max(1) > pk(x) * db(-18)) / SR * 1000
 print(f"{'effect':18s} n   seconds     loudest 150 ms (want)   true peak   onset ms")
 for k, e in m['sfx'].items():
     d = sfx.REG[k]; L = []; f = ''
-    for o, n in e['c']: x = banks[e['b']][S(o):S(o + n)]; f += base(f'{k}@{o}', x); L.append((n, loud(x), tp(x), onset(mo(x)) * 1000))
+    for o, n in e['c']: x = banks[e['b']][S(o):S(o + n)]; f += base(f'{k}@{o}', x); L.append((n, loud(x), tp(x), onset(mo(x)) * 1000, rise(x)))
     a = np.array(L); lo, hi = d['dur'] or (.08, 9)
     if a[:, 3].max() > d['tol'] * 1000 + 2 and not d['sync'] and k not in ('relic', 'roar', 'amb_creak'): f += fail(k, f'onset {a[:, 3].max():.0f} ms')
+    if k.startswith(NOW) and a[:, 4].max() > 35: f += fail(k, f'audible only after {a[:, 4].max():.0f} ms')
     if np.abs(a[:, 1] - d['lufs']).max() > 2.6: f += fail(k, 'loudness')
     if a[:, 0].min() < lo or a[:, 0].max() > hi: f += fail(k, 'duration')
     if V or f: print(f"{k:18s} {len(a)} {a[:, 0].min():5.2f}-{a[:, 0].max():5.2f}  {a[:, 1].min():6.1f}..{a[:, 1].max():6.1f} ({d['lufs']})  {a[:, 2].max():6.1f}  {a[:, 3].min():5.1f}..{a[:, 3].max():5.1f}{f}")

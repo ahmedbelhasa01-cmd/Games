@@ -5,7 +5,7 @@ import * as THREE from 'three';
 
 export interface SetDef { /** size of one repeat in metres, needed for surfaces mapped in world space */ tile: number; /** file stem, default the set's name */ file?: string; /** occlusion/roughness/height layout differs: b is metalness */ metal?: boolean; tint?: [number, number, number]; rough?: number; bump?: number }
 export const SETS: Record<string, SetDef> = {
-  ashlar: { tile: 3 }, flag: { tile: 3, bump: 1.15 }, rock: { tile: 2.5, bump: 1.2 }, cliff: { tile: 14, file: 'rock', bump: 1.6 }, crust: { tile: 1.6 }, silt: { tile: 3 },
+  ashlar: { tile: 3, tint: [1.28, 1.27, 1.25] }, flag: { tile: 3, bump: 1.15 }, rock: { tile: 2.5, bump: 1.2 }, cliff: { tile: 14, file: 'rock', bump: 1.6 }, crust: { tile: 1.6 }, silt: { tile: 3 },
   wood: { tile: 1 }, iron: { tile: 1, metal: true }, bronze: { tile: 1, metal: true }, bone: { tile: 0.8 }, bonewall: { tile: 2 }, weed: { tile: 1 },
 };
 export const EMBER = new THREE.Color(0xff4a1c);
@@ -68,7 +68,7 @@ const BODY = /* glsl */`
 	#else
 		c *= mix( 0.74, 1.2, rnd ) * mix( 0.8, 1.12, mid ); float jt = smoothstep( 0.0, 0.7, face ); c *= mix( 0.35, 1.0, jt ); float w2 = smoothstep( 1.2, 0.0, hgt + ( mac - 0.5 ) * 1.2 ); c *= mix( 1.0, 0.62, w2 ); r *= mix( 1.0, 0.75, w2 );
 	#endif
-	c *= mix( vec3( 0.42, 0.40, 0.37 ), vec3( 1.0 ), smoothstep( 0.05, 0.62, ao ) ); wAo = o.r * ao; wRough = clamp( r, 0.03, 1.0 ); wNor = n; diffuseColor.rgb = c;
+	c *= mix( vec3( 0.55, 0.53, 0.50 ), vec3( 1.0 ), smoothstep( 0.05, 0.6, ao ) ); wAo = o.r * mix( 0.22, 1.0, ao ); wRough = clamp( r, 0.03, 1.0 ); wNor = n; diffuseColor.rgb = c;
 }
 `;
 const cache = new Map<string, THREE.Texture>();

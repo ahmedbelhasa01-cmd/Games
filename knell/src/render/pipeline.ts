@@ -152,7 +152,7 @@ export class RenderPipeline implements PipelineApi {
   }
   private draw(cam: PerspectiveCamera, b: Buffers, temporal: boolean) {
     const R = this.R, q = this.q, p = this.post, L = this.look; this.sizes(b, cam); const w = b.w, h = b.h, rc = this.rcam;
-    rc.fov = cam.fov; rc.aspect = cam.aspect; rc.near = cam.near; rc.far = cam.far; rc.zoom = cam.zoom; rc.matrixWorld.copy(cam.matrixWorld); rc.matrixWorldInverse.copy(cam.matrixWorld).invert(); rc.projectionMatrix.copy(cam.projectionMatrix); rc.layers.mask = cam.layers.mask & ~(1 << FX_LAYER); this.VP.multiplyMatrices(rc.projectionMatrix, rc.matrixWorldInverse); this.cutaway(cam, w / h);
+    rc.fov = cam.fov; rc.aspect = cam.aspect; rc.near = cam.near; rc.far = cam.far; rc.zoom = cam.zoom; rc.matrixWorld.copy(cam.matrixWorld); rc.matrixWorldInverse.copy(cam.matrixWorld).invert(); rc.projectionMatrix.copy(cam.projectionMatrix); rc.layers.mask = cam.layers.mask & ~(1 << FX_LAYER); this.VP.multiplyMatrices(rc.projectionMatrix, rc.matrixWorldInverse); this.cutaway(cam);
     const e = rc.matrixWorld.elements; this.camPos.set(e[12], e[13], e[14]); const j = temporal ? HALTON[this.frame % 8] : [0, 0]; rc.projectionMatrix.elements[8] -= (2 * j[0]) / w; rc.projectionMatrix.elements[9] -= (2 * j[1]) / h; rc.projectionMatrixInverse.copy(rc.projectionMatrix).invert();
     const th = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom, tanh = [th * cam.aspect, th]; setG(15, w, h, cam.near, cam.far); setG(16, e[12], e[13], e[14]); G[7 * 4 + 2] = temporal ? this.frame % 8 : 0; shared.kDepth.value = b.scene.depthTexture;
     // 1 shadows
@@ -173,15 +173,15 @@ export class RenderPipeline implements PipelineApi {
     if (this.fxCount > 0) cur = this.effects(b, cur, rc, cam);
     // 7 bloom, tone, grade
     const x = this.fx, blur = clamp01(x.blur); const bl = p.bloom(b, cur, 1.5, 1.6, blur, q.bloom); const F = p.final.uniforms; F.t.value = cur.texture; F.tB.value = bl.texture; F.px.value = [1 / w, 1 / h]; const fx = !temporal;
-    F.a.value = [this.eye, L.bloom[0], blur > 0 ? smooth(blur) : 0, temporal ? 0.35 : 0.12]; F.b.value = [L.contrast[0], L.sat[0], L.vig[0] + x.vignette * 0.7, 0.028]; F.c.value = [clamp01(x.fade), clamp01(x.desaturate), clamp01(x.hurt), clamp01(x.letterbox)]; F.d.value = [temporal ? this.time : 0.37, this.size.x / this.size.y, fx ? 1 : 0, 0];
+    F.a.value = [this.eye, L.bloom[0], blur > 0 ? smooth(blur) : 0, temporal ? 0.35 : 0.12]; F.b.value = [L.contrast[0], L.sat[0], L.vig[0] + x.vignette * 0.7, 0.028]; F.c.value = [clamp01(x.fade), clamp01(x.desaturate), clamp01(x.hurt), x.letterbox < 0.02 ? 0 : clamp01(x.letterbox)]; F.d.value = [temporal ? this.time : 0.37, this.size.x / this.size.y, fx ? 1 : 0, 0];
     F.shTint.value = L.shadow; F.hiTint.value = L.high; F.lift.value = [L.lift[0], L.lift[0], L.lift[0]]; F.gamma.value = [L.gamma[0], L.gamma[0], L.gamma[0]]; const fc = x.fadeColor; F.fadeCol.value = [((fc >> 16) & 255) / 255, ((fc >> 8) & 255) / 255, (fc & 255) / 255];
     if (fx) { this.scr.draw(p.final, b.ldr); p.fxaa.uniforms.t.value = b.ldr.texture; p.fxaa.uniforms.px.value = [1 / w, 1 / h]; this.scr.draw(p.fxaa, null); } else this.scr.draw(p.final, null);
     this.scene.matrixWorldAutoUpdate = auto;
   }
   /** where masonry may dissolve: screen position of the player's chest, radius in screen heights, and how near to the lens it has to be */
-  private cutaway(cam: PerspectiveCamera, aspect: number) {
-    const f = this.focus; if (!f || cam !== this.cam || this.fx.letterbox > 0.01) { setG(26, 0, 0, 0, 0); return; } const v = this.tmp.set(f.x, f.y + 1.02, f.z).applyMatrix4(this.rcam.matrixWorldInverse), z = -v.z; if (z < 0.8 || z > 9) { setG(26, 0, 0, 0, 0); return; }
-    v.applyMatrix4(this.rcam.projectionMatrix); void aspect; setG(26, v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, 0.14 * Math.max(1, 4.55 / z), z - 0.45);
+  private cutaway(cam: PerspectiveCamera) {
+    const f = this.focus; if (!f || cam !== this.cam || this.fx.letterbox > 0.3) { /* the bars ease out for seconds, so do not wait for zero */ setG(26, 0, 0, 0, 0); return; } const v = this.tmp.set(f.x, f.y + 1.02, f.z).applyMatrix4(this.rcam.matrixWorldInverse), z = -v.z; if (z < 0.8 || z > 9) { setG(26, 0, 0, 0, 0); return; }
+    v.applyMatrix4(this.rcam.projectionMatrix); setG(26, v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, 0.14 * Math.max(1, 4.55 / z), z - 0.45);
   }
   private effects(b: Buffers, cur: WebGLRenderTarget, rc: PerspectiveCamera, cam: PerspectiveCamera) {
     const R = this.R, gl = R.getContext() as WebGL2RenderingContext; const t = (b.fx ??= target(b.w, b.h, { name: 'fx', depth: true })); R.setRenderTarget(t); const fb = (r: WebGLRenderTarget) => (R.properties.get(r) as any).__webglFramebuffer as WebGLFramebuffer;

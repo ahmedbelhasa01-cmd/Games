@@ -3,11 +3,11 @@ from suit import *; from shapes import *; from props import *
 # The Pallbearer: coffin-iron from collar to shin, a lychgate for a helm, and the lid still on the back.
 UNDER, HAND, MAILA, X, LEGS, X, BOOT, X, PLATE, ROOF, FACE, LID, BAND, CHAIN, CLOTH, STRAP, BARN, HEADM, RIVET = range(1, 20)
 s = Suit('pallbearer', {'upperarm_l': 1.24, 'upperarm_r': 1.24, 'clavicle_l': 1.10, 'clavicle_r': 1.10, 'neck_01': .92}); s.dens = {FACE: 1.8, LID: .9, HEADM: .3, UNDER: .6, LEGS: .7, HAND: 1.1}
-body = s.part('Male_Ranger_Body', UNDER, lambda c: ~((np.abs(c[:, 0]) > .23) & (c[:, 2] > 1.42)) & (c[:, 2] < 1.07), 1500, grow=.02); arms = s.part('Male_Ranger_Arms', MAILA, None, 3400, grow=.008); set_mat(arms, np.where(get_mat(arms) == MAILA + 1, HAND, MAILA)); legs = s.part('Male_Ranger_Legs', LEGS, None, 800, grow=.018); s.part('Male_Ranger_Feet_Boots', BOOT, None, 2000, grow=.012)
+body = s.part('Male_Ranger_Body', UNDER, lambda c: ~((np.abs(c[:, 0]) > .23) & (c[:, 2] > 1.42)) & (c[:, 2] < 1.07), 1500, grow=.02); arms = s.part('Male_Ranger_Arms', MAILA, None, 2600, grow=.008); set_mat(arms, np.where(get_mat(arms) == MAILA + 1, HAND, MAILA)); legs = s.part('Male_Ranger_Legs', LEGS, None, 800, grow=.018); s.part('Male_Ranger_Feet_Boots', BOOT, None, 1500, grow=.012)
 dz = jp('neck_01')[2] - 1.521; s.coif(HEADM, 260, 1.46 + dz); U = np.array([0, 0, 1.0]); M_ = 44; a = np.arange(M_) / M_ * 2 * math.pi
 def sup(w, d, y, z, ex=2.8, keel=0.0, a=a): c, q = np.cos(a), np.sin(a); k = (np.abs(c) ** ex + np.abs(q) ** ex) ** (-1 / ex); return np.stack([-w * q * k, y - d * c * k - keel * np.clip(c, 0, 1) ** 6, np.full(len(a), z)], 1)
 def rivets(P, idx, r=.0062, w=None, mat=RIVET):
-    for q in idx: s.mesh(loft(blob(q, (r, r, r), 6, 3), True, True, True), mat, w, 'rivet')
+    for q in idx: s.mesh(loft(blob(q, (r, r, r), 5, 2), True, True, True), mat, w, 'rivet')
 solid = lambda P, th, mat, w, closed=False, angle=35, inner=True: s.plate(P, th, mat, w, closed, inner, angle)
 # ---- cuirass of three riveted courses
 spine = lambda v: {'spine_03': sstep(1.18, 1.32, v[:, 2]), 'spine_01': 1 - sstep(1.04, 1.16, v[:, 2]), 'spine_02': sstep(1.04, 1.16, v[:, 2]) * (1 - sstep(1.18, 1.32, v[:, 2]))}
@@ -58,7 +58,7 @@ q = bp[-1] - [0, 0, .03]; s.rigid_cloth(obj_from('lock', *loft(np.array([[q + [x
 # ---- shroud rags under the iron
 t2 = bvh([body, legs, s.torso()]); s.panel(t2, 'rag_f', np.linspace(.12, -.12, 8), True, 1.02, .66, CLOTH, seed=1, cols=6, rows=6, off=.02, flare=.06, skinT=.03); s.panel(t2, 'rag_b', np.linspace(-.20, .20, 8), False, 1.03, .78, CLOTH, seed=2, cols=7, rows=7, off=.045, flare=.10, amp=.014, skinT=.03)
 q_ = np.random.default_rng(5); tb = bvh([o for o in s.objs if o.name.startswith(('plate', 'lid'))])
-for (c, d), n in ((((-.25, .03, 1.50), (-.6, .1, .8)), 9), (((0, .3, .9), (.3, 1, 0)), 12), (((.1, .3, 1.75), (.2, 1, .1)), 8), (((0, .02, 1.2), (.7, -.7, 0)), 6)):
+for (c, d), n in ((((-.25, .03, 1.50), (-.6, .1, .8)), 6), (((0, .3, .9), (.3, 1, 0)), 8), (((.1, .3, 1.75), (.2, 1, .1)), 5), (((0, .02, 1.2), (.7, -.7, 0)), 3)):
     for i in range(n):
         e = np.asarray(d, float) + q_.normal(size=3) * .38; e /= np.linalg.norm(e); h = tb.ray_cast(Vector(np.asarray(c) + e * .5), Vector(-e), .6)
         if h[0] is not None: f_ = transfer(obj_from('_t', [h[0][:]] * 3, [(0, 1, 2)]), [o for o in s.objs if o.name.startswith(('plate', 'lid'))]) if False else None; s.mesh(barnacle(np.array(h[0]), np.array(h[1]), .008 + .014 * q_.random() ** 2, i + int(c[2] * 100), 6), BARN, wl if c[1] > .2 else (spine if c[2] < 1.3 else {'clavicle_r': .65, 'upperarm_r': .35}), 'barn')
