@@ -42,7 +42,7 @@ const step = (n: number, dt = 1 / 60) => { for (let i = 0; i < n; i++) { boss.hp
 const B = {
   THREE, game, boss, model, kit, lib, pipe, step, mode(m: Mode) { mode = m; }, clips: [...lib.clips.keys()], attacks: Object.keys(ORMUND_ATTACKS),
   /** back to the middle, at rest */
-  reset(phase: 1 | 2 = 1) { boss.reset(); if (phase === 2) { boss.phase = 2; model.phase(2, 0); } p.teleport(new THREE.Vector3(-3.1, 0, 0.6), 0); (boss as any).setState('cine'); boss.cineGlow = phase === 2 ? 0.42 : 0.2; step(40); },
+  reset(phase: 1 | 2 = 1) { boss.reset(); if (phase === 2) { boss.phase = 2; model.phase(2, 0); } p.teleport(new THREE.Vector3(-3.1, 0, 0.6), 0); (boss as any).setState('cine'); boss.cineGlow = phase === 2 ? 0.42 : 0.2; step(150); },
   hold(clip: string, t: number, settle = 30) { boss.anim.play({ clip, warp: [[0, t], [99, t]], blendIn: 0.05 }); step(settle); },
   look(views: View[], w = 420, h = 520, cols = views.length) { return tile(w, h, views.length, cols, i => place(views[i], w, h)); },
   /** consecutive frames of an attack id or a clip, several angles */

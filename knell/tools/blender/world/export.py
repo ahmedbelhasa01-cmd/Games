@@ -38,3 +38,31 @@ def chunk(P, F, size):
     return out
 def merge_small(cs, least):
     cs = sorted(cs, key=lambda c: -len(c[1])); return cs
+CHUNK = dict(A=0, B=15, C=0, D=0, E=0, F=26, G=0, T=60, belfry=0, far=0)
+def local_floor(area, x, y, z, H, hA, fstair):
+    from dims import hB
+    if area == 'A': return np.where(z > 7, -.1, hA(x, z)) * 0
+    if area == 'B': return np.where(z < 34.7, hB(np.clip(x, -11, 11), np.clip(z, 7, 34)), -2.0)
+    if area == 'C': return np.where(x < 16, np.minimum(-2, -2 - (x - 11.5) / 4.5 * 3), -5.0)
+    if area == 'D': return np.where((x < 17.95) & (z > 54.4) & (y > np.minimum(0, -5 + (z - 54.4) / 8.6 * 5) - .15), np.minimum(0, -5 + (z - 54.4) / 8.6 * 5), -5.0)
+    if area == 'E': return np.where(y > -.2, 0.0, H(x, z))
+    if area == 'F': return np.where((np.abs(x) < 5.4) & (y > fstair(z) - .3), fstair(z), H(x, z))
+    if area in ('G', 'belfry'): return np.where(y > 5, 5.9, H(x, z))
+    return H(x, z)
+def finish(W, sel, raw, out, H, hA, fstair, extra):
+    keys = list(W.b); parts = [W.b[k].get() for k in keys]; off = np.cumsum([0] + [len(p[0]) for p in parts]); P = np.concatenate([p[0] for p in parts]); N = np.concatenate([p[1] for p in parts]); F = np.concatenate([p[4] + o for p, o in zip(parts, off)]); tot = {}
+    for k, p in zip(keys, parts): tot[k[0]] = tot.get(k[0], 0) + len(p[4]); 
+    print('tris per area', tot, 'total', len(F)); bymat = {}
+    for k, p in zip(keys, parts): bymat[k[1]] = bymat.get(k[1], 0) + len(p[4])
+    print('tris per material', bymat); assert np.isfinite(P).all() and np.isfinite(N).all()
+    pp = W.proxy.get(); print('proxy tris', len(pp[4]))
+    ao = np.ones(len(P)) if os.environ.get('NOAO') else bake_ao(P, N, F, [(pp[0], pp[4])], 2.4, int(os.environ.get('SPP', 24)))
+    files = {}; 
+    for i, (k, p) in enumerate(zip(keys, parts)):
+        area, mat = k; g = files.setdefault('far' if area in ('far', 'T') else 'belfry' if area == 'belfry' else area, Glb()); a = ao[off[i]:off[i + 1]]; fl = local_floor(area, p[0][:, 0], p[0][:, 1], p[0][:, 2], H, hA, fstair); C = np.stack([a, np.clip((p[0][:, 1] - fl) / 2.55, 0, 1), p[3][:, 0], p[3][:, 1]], -1); U = p[2]
+        for j, (u, f) in enumerate(chunk(p[0], p[4], CHUNK.get(area, 0))):
+            uu = U[u]; uu = uu - np.floor(uu.min(0)) if uu.min() < -UVO or uu.max() > UVS - UVO - .01 else uu; assert mat == 'silt' or (uu.min() >= -UVO and uu.max() <= UVS - UVO + .5), (k, uu.min(), uu.max()); g.mesh(f'{area}|{mat}|{j}', mat, p[0][u], f, p[1][u], None if mat == 'silt' else (uu + UVO) / UVS, C[u])
+    g = files.setdefault('shadow', Glb()); [g.mesh(f'shadow|{j}', 'shadow', pp[0][u], f) for j, (u, f) in enumerate(chunk(pp[0], pp[4], 40))]
+    args = []; names = []
+    for n, g in files.items(): s = g.write(f'{raw}/{n}.glb'); args += [f'{raw}/{n}.glb', f'{out}/{n}.glb']; names.append(n)
+    import subprocess; print(subprocess.run(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pack.mjs')] + args, capture_output=True, text=True)); json.dump({**extra, 'files': sorted(names)}, open(f'{raw}/extra.json', 'w'))

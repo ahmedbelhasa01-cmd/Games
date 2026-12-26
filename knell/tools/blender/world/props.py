@@ -25,7 +25,7 @@ def link(m, k):
             for j in range(k): a, b, c, d = idx[i, j], idx[(i + 1) % m, j], idx[(i + 1) % m, (j + 1) % k], idx[i, (j + 1) % k]; F += [(a, b, c), (a, c, d)]
         F = np.array(F); G = G.reshape(-1, 3); N = nrm(N.reshape(-1, 3)); g = np.cross(G[F[0, 1]] - G[F[0, 0]], G[F[0, 2]] - G[F[0, 0]]); F = F if np.dot(g, N[F[0, 0]]) > 0 else F[:, ::-1]; _link[(m, k)] = (G, N, np.stack([np.repeat(t / 6.28, k), np.tile(th / 6.28 * .3, m)], -1), F)
     return _link[(m, k)]
-def chain(W, P, size, mat='iron', area=None, sway=None, m=8, k=4):
+def chain(W, P, size, mat='iron', area=None, sway=None, m=7, k=3):
     """links along a polyline; size = link length. sway: (start,end) weights for hanging lengths"""
     P = np.asarray(P, float); d = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]); n = max(1, int(d[-1] / (size * .74))); G, N, U, F = link(m, k); x = (np.arange(n) + .5) / n * d[-1]; C = np.stack([np.interp(x, d, P[:, a]) for a in range(3)], -1); C2 = np.stack([np.interp(np.minimum(x + .02, d[-1]), d, P[:, a]) for a in range(3)], -1); C1 = np.stack([np.interp(np.maximum(x - .02, 0), d, P[:, a]) for a in range(3)], -1); T = nrm(C2 - C1); h = np.where(np.abs(T[:, 1:2]) > .9, [[1., 0, .1]], [[0, 1., 0]]); A = nrm(np.cross(h, T)); B = np.cross(T, A); rn = W.r.random(); alt = np.arange(n) % 2; tw = W.r.normal(0, .18, n) + alt * math.pi / 2; X = np.cos(tw)[:, None] * A + np.sin(tw)[:, None] * B; Z = np.cross(X, T)
     Pn = C[:, None] + size * (G[None, :, :1] * X[:, None] + G[None, :, 1:2] * T[:, None] + G[None, :, 2:] * Z[:, None]); Nn = N[None, :, :1] * X[:, None] + N[None, :, 1:2] * T[:, None] + N[None, :, 2:] * Z[:, None]; f = np.ones(n) if sway is None else np.interp(x / d[-1], [0, 1], sway); v = len(G); W.buf(mat, area).add(Pn, Nn, (U[None] + W.r.random((n, 1, 2))).reshape(-1, 2), np.stack([np.full(n * v, rn), np.repeat(f, v)], -1), (F[None] + (np.arange(n) * v)[:, None, None]).reshape(-1, 3))
@@ -56,7 +56,7 @@ def barnacles(W, P, N, n, spread, size=(.012, .034), area=None):
     for _ in range(n): o = r.normal(0, spread, 2); s = r.uniform(size[0], size[1]) * (1 - .5 * min(1, np.hypot(*o) / spread / 2)); R = np.stack([a, N, b], 1); W.lathe(np.asarray(P) + a * o[0] + b * o[1], [(s, 0), (s * .78, s * .5), (s * .45, s * .95), (s * .30, s * .9), (.0, s * .35)], 7, 'crust', area, R=R)
 def rubble(W, x, z, y, n, spread, size=(.08, .34), area=None, seed=0, yf=None, C=[None]):
     if C[0] is None: C[0] = S.chunks()
-    r = np.random.default_rng(8000 + seed)
+    r = rng(8000 + seed)
     for i in range(n): s = r.uniform(0, 1) ** 2.2 * (size[1] - size[0]) + size[0]; d = np.abs(r.normal(0, spread)) * (1.2 - s / size[1] * .6); a = r.uniform(0, 6.283); px, pz = x + math.cos(a) * d, z + math.sin(a) * d; yy = (y if yf is None else float(yf(px, pz))); W.mesh(C[0][r.integers(0, 6) if s < .2 else r.integers(0, 9)], (px, yy + s * .22, pz), rotY(r.uniform(0, 6)) @ rotX(r.normal(0, .5)) @ rotZ(r.normal(0, .5)), (s * r.uniform(.9, 1.5), s, s * r.uniform(.8, 1.2)), area=area)
 _hs = {}
 def grave(W, x, z, y, yaw, kind=None, lean=None, bells=True, area=None, slab=False):
@@ -64,8 +64,8 @@ def grave(W, x, z, y, yaw, kind=None, lean=None, bells=True, area=None, slab=Fal
     r = W.r; k = r.integers(0, 12) if kind is None else kind; _hs[k] = _hs.get(k) or S.headstone(k); l = lean if lean is not None else (r.normal(0, .13), r.normal(0, .10)); s = r.uniform(.86, 1.14); W.mesh(_hs[k], (x, y - .06 - .10 * r.random(), z), rotY(yaw) @ rotX(l[0]) @ rotZ(l[1]), (s * r.uniform(.94, 1.06), s, s), area=area); f = np.array([math.sin(yaw), math.cos(yaw)])
     if slab: c = np.array([x, z]) + f * 1.05; W.box((c[0], y + .05, c[1]), (.36, .09, .86), (1, 1, 0, 1, 1, 1), .02, rotY(yaw + r.normal(0, .05)) @ rotZ(r.normal(0, .03)), 'ashlar', .008, area, .3)
     if bells: o = r.uniform(-.2, .2); c = np.array([x, z]) + f * r.uniform(.26, .42) + np.array([f[1], -f[0]]) * o; handbell(W, (c[0], y + .015 + (.14 if slab else 0), c[1]), r.uniform(.065, .085), tip=r.random() < .4, area=area)
-def handbell(W, pos, r, tip=False, area=None):
-    R = rotY(W.r.uniform(0, 6)) @ (rotX(1.62 + W.r.normal(0, .08)) if tip else rotX(W.r.normal(0, .08))); p = np.array(pos, float); p = p + [0, r * .85, 0] if tip else p; bell(W, p, r, R, 10, area=area, crown=False); W.lathe(p, [(r * .16, r * 1.36), (r * .13, r * 1.6), (r * .2, r * 2.1), (r * .17, r * 2.7), (r * .24, r * 2.95), (0, r * 3.05)], 6, 'wood', area, R)
+def handbell(W, pos, r, tip=False, area=None):      # two hundred of them: kept very light
+    R = rotY(W.r.uniform(0, 6)) @ (rotX(1.62 + W.r.normal(0, .08)) if tip else rotX(W.r.normal(0, .08))); p = np.array(pos, float); p = p + [0, r * .85, 0] if tip else p; W.lathe(p, [(a * r, b * r) for a, b in ((1.0, 0), (.93, .10), (.77, .40), (.655, .82), (.55, 1.25), (.22, 1.38))], 9, 'bronze', area, R); W.lathe(p, [(a * r, b * r) for a, b in ((0, 1.2), (.52, 1.10), (.66, .5), (1.0, 0))], 9, 'bronze', area, R, face=.4); W.lathe(p, [(r * .16, r * 1.36), (r * .18, r * 2.1), (r * .22, r * 2.9), (0, r * 3.0)], 5, 'wood', area, R)
 def boat(W, pos, yaw, heel, L=8.6, area=None):
     """a clinker hull rotted open: strakes missing, ribs bare, keel and stem standing"""
     R = rotY(yaw) @ rotZ(heel); o = np.array(pos, float); T = lambda v: np.asarray(v, float) @ R.T + o; B = 1.32; D = 1.35
@@ -89,10 +89,10 @@ def boat(W, pos, yaw, heel, L=8.6, area=None):
     plank(W, T((.1, 1.0, .4)), T((-.5, 4.0, 1.5)), .15, .14, R @ np.array([0, 0, 1.]), area=area, taper=.7)
 def bonewall(W, p0, p1, y0, y1, area=None, seed=0, skulls=True):
     """stacked long bones: baked tile on a lumpy sheet, with one course of real skulls standing proud. face looks to the left of p0->p1"""
-    r = np.random.default_rng(600 + seed); p0, p1 = np.array(p0, float), np.array(p1, float); L = np.linalg.norm(p1 - p0); d = (p1 - p0) / L; n = np.array([-d[1], d[0]]); ni, nj = max(2, int((y1 - y0) / .16)) + 1, max(2, int(L / .22)) + 1; sg, yg = np.meshgrid(np.linspace(0, L, nj), np.linspace(y0, y1, ni)); edge = np.minimum(1, np.minimum(sg, L - sg) / .15) * np.minimum(1, (y1 - yg) / .1); z = (.05 * fbm(sg * 1.7 + seed, yg * 1.7, 3, 7) + .02) * edge; yg = yg + np.where(yg > y1 - .02, .09 * fbm(sg * 2.2, sg * 0 + seed, 2, 3), 0)
+    r = rng(600 + seed); p0, p1 = np.array(p0, float), np.array(p1, float); L = np.linalg.norm(p1 - p0); d = (p1 - p0) / L; n = np.array([-d[1], d[0]]); ni, nj = max(2, int((y1 - y0) / .16)) + 1, max(2, int(L / .22)) + 1; sg, yg = np.meshgrid(np.linspace(0, L, nj), np.linspace(y0, y1, ni)); edge = np.minimum(1, np.minimum(sg, L - sg) / .15) * np.minimum(1, (y1 - yg) / .1); z = (.05 * fbm(sg * 1.7 + seed, yg * 1.7, 3, 7) + .02) * edge; yg = yg + np.where(yg > y1 - .02, .09 * fbm(sg * 2.2, sg * 0 + seed, 2, 3), 0)
     G = np.stack([p0[0] + d[0] * sg + n[0] * z, yg, p0[1] + d[1] * sg + n[1] * z], -1); W.surf(G, 'bonewall', area, uv=np.stack([sg / 2 + r.random(), (yg - y0) / 2 + .02], -1), flip=False); yaw = math.atan2(n[0], n[1])
     if skulls:
-        sk = S.skull(200); s = .1
+        sk = S.skull(150); s = .1
         while s < L - .08:
             q = r.uniform(.92, 1.12); y = np.interp(s, np.linspace(0, L, nj), yg[-1]) + .10 * q
             if r.random() > .16: W.mesh(sk, (p0[0] + d[0] * s - n[0] * .06, y, p0[1] + d[1] * s - n[1] * .06), rotY(yaw + r.normal(0, .35)) @ rotX(r.normal(0, .12)) @ rotZ(r.normal(0, .2)), q, 'bone', area)

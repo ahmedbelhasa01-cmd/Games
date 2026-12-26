@@ -3,6 +3,7 @@ r ambient occlusion (baked later), g height above the local floor / 2.55 m, b ra
 import math, numpy as np
 from dims import vnoise, fbm, sm
 TILE = dict(ashlar=3.0, flag=3.0, rock=2.5, wood=1.0, iron=1.0, bronze=1.0, bone=0.8, crust=1.6, silt=3.0, weed=1.0, bonewall=2.0)
+def rng(seed): return np.random.default_rng(abs(int(seed)) + (100003 if seed < 0 else 0))    # seeds derived from coordinates may be negative
 def nrm(v): v = np.asarray(v, float); return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 def rotY(a): c, s = math.cos(a), math.sin(a); return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
 def rotX(a): c, s = math.cos(a), math.sin(a); return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
@@ -16,13 +17,15 @@ class Buf:
     def get(s): return np.concatenate(s.P), nrm(np.concatenate(s.N)), np.concatenate(s.U), np.concatenate(s.C), np.concatenate(s.F)
 class World:
     """one buffer per (area, material); C holds (random, face) and the baker fills the rest"""
-    def __init__(s, seed=1): s.b = {}; s.r = np.random.default_rng(seed); s.hx = {}; s.area = 'A'; s.proxy = Buf(); s.inst = {}
+    def __init__(s, seed=1): s.b = {}; s.r = rng(seed); s.hx = {}; s.area = 'A'; s.proxy = Buf(); s.inst = {}; s.cs = {}
     def buf(s, mat, area=None): return s.b.setdefault((area or s.area, mat), Buf())
     def tris(s): return {k: sum(len(f) for f in v.F) for k, v in s.b.items()}
     # ------------------------------------------------------------ chamfered hexahedra
     def hexa(s, K, flags, w, mat='ashlar', area=None, rnd=None):
         """K: (8,3) corners indexed a + 2b + 4c with (a,b,c) right-handed, c=1 the visible front. flags: visible faces (-a,+a,-b,+b,-c,+c). w: chamfer, scalar or per corner"""
-        s.hx.setdefault((area or s.area, mat, tuple(bool(f) for f in flags)), []).append((np.asarray(K, float), np.broadcast_to(np.asarray(w, float), (8,)), s.r.random() if rnd is None else rnd))
+        K = np.asarray(K, float); w = np.broadcast_to(np.asarray(w, float), (8,)); flags = tuple(bool(f) for f in flags)
+        if np.dot(np.cross(K[1] - K[0], K[2] - K[0]), K[4] - K[0]) < 0: q = [1, 0, 3, 2, 5, 4, 7, 6]; K = K[q]; w = w[q]; flags = (flags[1], flags[0]) + flags[2:]      # mirrored input
+        s.hx.setdefault((area or s.area, mat, flags), []).append((K, w, s.r.random() if rnd is None else rnd))
     def box(s, c, h, flags=(1, 1, 1, 1, 1, 1), w=0.015, R=None, mat='ashlar', jit=0.0, area=None, chip=0.0, rnd=None):
         """block with corner jitter and random chips"""
         K = np.array([[(1 if i & 1 else -1) * h[0], (1 if i & 2 else -1) * h[1], (1 if i & 4 else -1) * h[2]] for i in range(8)], float)
@@ -36,7 +39,9 @@ class World:
         for (area, mat, fl), L in s.hx.items():
             K = np.stack([l[0] for l in L]); W = np.stack([l[1] for l in L])[..., None]; rn = np.array([l[2] for l in L]); m = len(L); til = TILE.get(mat, 2.0); fi = [f for f in range(6) if fl[f]]
             if not fi: continue
-            det = np.einsum('ij,ij->i', np.cross(K[:, 1] - K[:, 0], K[:, 2] - K[:, 0]), K[:, 4] - K[:, 0]); assert (det > 0).mean() > 0.95, (area, mat, 'left-handed hexa', (det > 0).mean())
+            det = np.einsum('ij,ij->i', np.cross(K[:, 1] - K[:, 0], K[:, 2] - K[:, 0]), K[:, 4] - K[:, 0]); bad = det <= 1e-9
+            if bad.any(): s.bad = getattr(s, 'bad', 0) + int(bad.sum()); K, W, rn = K[~bad], W[~bad], rn[~bad]; m = len(K)      # degenerate slivers
+            if not m: continue
             e = np.zeros((m, 8, 3, 3))                                             # unit edge directions into the block at each corner
             for v in range(8):
                 for a in range(3): e[:, v, a] = nrm(K[:, v ^ ax[a]] - K[:, v])
@@ -110,7 +115,7 @@ class World:
         """path (n,3) dense polyline; up(n,3): direction of profile x; profile y = tangent x up. prof (k,2) loop. Each stone has a groove at its joints; keep(t) drops stones."""
         path = np.asarray(path, float); up = nrm(np.broadcast_to(np.asarray(up, float), path.shape)); d = np.linalg.norm(np.diff(path, axis=0), axis=1); L = np.concatenate([[0], np.cumsum(d)]); tot = L[-1]; nst = max(1, int(round(tot / joint))); prof = np.asarray(prof, float); k = len(prof); cut = np.linspace(0, tot, nst + 1); cut[1:-1] += s.r.uniform(-0.12, 0.12, max(0, nst - 1)) * joint
         at = lambda x: np.stack([np.interp(x, L, path[:, a]) for a in range(3)], -1); upat = lambda x: nrm(np.stack([np.interp(x, L, up[:, a]) for a in range(3)], -1)); cen = prof.mean(0); tan = lambda x: nrm(at(min(tot, x + 0.02)) - at(max(0, x - 0.02)))
-        pn = np.roll(prof, -1, 0) - np.roll(prof, 1, 0); pn = nrm(np.stack([pn[:, 1], -pn[:, 0]], -1)); a2 = np.sum(prof[:, 0] * np.roll(prof[:, 1], -1) - np.roll(prof[:, 0], -1) * prof[:, 1]); pn = pn * (1 if a2 > 0 else -1); pl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.roll(prof, -1, 0) - prof, axis=1))]); curv = 1 + int(np.ceil(joint / 0.5)); til = TILE.get(mat, 2); kp = lambda i: keep is None or (0 <= i < nst and keep((cut[i] + cut[i + 1]) / 2 / tot)); B = s.buf(mat, area)
+        pn = np.roll(prof, -1, 0) - np.roll(prof, 1, 0); pn = nrm(np.stack([pn[:, 1], -pn[:, 0]], -1)); a2 = np.sum(prof[:, 0] * np.roll(prof[:, 1], -1) - np.roll(prof[:, 0], -1) * prof[:, 1]); pn = pn * (1 if a2 > 0 else -1); pl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.roll(prof, -1, 0) - prof, axis=1))]); curv = 1 if joint <= .5 else 2; til = TILE.get(mat, 2); kp = lambda i: keep is None or (0 <= i < nst and keep((cut[i] + cut[i + 1]) / 2 / tot)); B = s.buf(mat, area)
         for i in range(nst):
             a, b = cut[i], cut[i + 1]
             if not kp(i): continue
@@ -153,9 +158,9 @@ def arch_half_at(half, spring, apex, y):
 def moulding(ro, dep, kind='rich'):
     """voussoir section. x = radial outward from the intrados, y = through the wall, symmetric front and back"""
     h = dep / 2
-    if kind == 'rich': f = [(ro, h + .035), (ro * .86, h + .055), (ro * .74, h + .035), (ro * .70, h - .015), (ro * .60, h - .035), (ro * .50, h - .01), (ro * .40, h - .045), (ro * .36, h - .10), (ro * .27, h - .125), (ro * .16, h - .10), (ro * .06, h - .14), (0.0, h - .21)]
+    if kind == 'rich': f = [(ro, h + .035), (ro * .86, h + .055), (ro * .72, h + .02), (ro * .66, h - .035), (ro * .50, h - .01), (ro * .38, h - .07), (ro * .29, h - .125), (ro * .15, h - .10), (0.0, h - .21)]
     elif kind == 'mid': f = [(ro, h + .02), (ro * .72, h + .03), (ro * .62, h - .02), (ro * .42, h - .03), (ro * .30, h - .07), (ro * .12, h - .09), (0, h - .14)]
-    elif kind == 'rib': f = [(ro, h), (ro * .62, h), (ro * .52, h * .72), (ro * .36, h * .80), (ro * .22, h * .62), (ro * .06, h * .40), (0, h * .12)]
+    elif kind == 'rib': f = [(ro * .62, h), (ro * .50, h * .70), (ro * .32, h * .78), (ro * .12, h * .48), (0, h * .14)]
     else: f = [(ro, h), (ro * .3, h), (0, h * .55)]
     f = np.array(f); return np.concatenate([f, f[::-1] * [1, -1]])
 def noise1(x, s=0): return float(fbm(np.array([x]), np.array([s * 7.31 + 0.5]), 3, 40 + s)[0])
@@ -171,9 +176,9 @@ def arch(W, c, ax, half, spring, apex, th, ro=0.36, kind='mid', joint=0.33, keep
         for sg in (-1, 1): ys = np.linspace(jamb, spring, 8); W.sweep(to(np.stack([np.full(8, sg * half), ys], -1)), dirv(np.tile([sg, 0.0], (8, 1))), pr, mat, joint * 1.15, jit=jit, keep=jkeep, area=area)
 
 # ---------------------------------------------------------------- coursed walls
-def wall(W, p0, p1, y0, top, th=0.9, openings=(), seed=0, course=(0.27, 0.40), length=(0.42, 0.98), faces=(1, 1), ends=(1, 1), area=None, mat='ashlar', holes=None, chip=0.10, out=0.010, core=True, wmul=1.0, proxy=True):
+def wall(W, p0, p1, y0, top, th=0.9, openings=(), seed=0, course=(0.27, 0.40), length=(0.46, 1.02), faces=(1, 1), ends=(1, 1), area=None, mat='ashlar', holes=None, chip=0.10, out=0.010, core=True, wmul=1.0, proxy=True):
     """two leaves of individually set stones with a rubble core. top: function s -> y (or number). openings: dict(s, half, y0, spring, apex[, ring]). holes(s,y)->bool removes stones. face 0 looks to the left of p0->p1 seen from above (+x,+z right-handed), face 1 the other way"""
-    r = np.random.default_rng(1000 + seed); p0 = np.array(p0, float); p1 = np.array(p1, float); L = np.linalg.norm(p1 - p0); d = (p1 - p0) / L; nx = np.array([-d[1], d[0]]); top = top if callable(top) else (lambda s, t=top: t); ymax = max(top(s) for s in np.linspace(0, L, 60)) + 0.5; ys = [y0]
+    r = rng(1000 + seed); q = W.cs.get(W.area, 1.0) if course[1] <= .45 else 1.0; course = (course[0] * q, course[1] * q); length = (length[0] * q, length[1] * q); p0 = np.array(p0, float); p1 = np.array(p1, float); L = np.linalg.norm(p1 - p0); d = (p1 - p0) / L; nx = np.array([-d[1], d[0]]); top = top if callable(top) else (lambda s, t=top: t); ymax = max(top(s) for s in np.linspace(0, L, 60)) + 0.5; ys = [y0]
     while ys[-1] < ymax: ys.append(ys[-1] + r.uniform(*course))
     def blocked(ya, yb):
         ym = (ya + yb) / 2; iv = []
@@ -261,10 +266,10 @@ def pier_section(core, shafts, m=48):
     th = np.linspace(0, 2 * math.pi, m, endpoint=False); r = np.full(m, float(core))
     for (a, d, rr) in shafts: c = np.cos(th - a) * d; disc = rr * rr - (d * np.sin(th - a)) ** 2; ok = (disc > 0) & (c > 0); r = np.where(ok, np.maximum(r, c + np.sqrt(np.maximum(disc, 0))), r)
     return th, r
-BASE = ((0, 0.105, .75), (.02, .125, .75), (.055, .135, .7), (.09, .12, .7), (.105, .095, .6), (.125, .07, .5), (.16, .055, .35), (.185, .062, .3), (.205, .075, .3), (.23, .07, .3), (.25, .045, .2), (.27, .012, .05), (.30, 0, 0))
-def pier(W, x, z, y0, ycap, core=0.36, shafts=None, m=56, drum=0.85, cap=True, base=True, broken=None, area=None, mat='ashlar', seed=0, capH=0.42, plinth=0.16, lean=(0, 0), capout=0.13, bs=1.0):
+BASE = ((0, 0.105, .75), (.03, .133, .72), (.085, .125, .7), (.108, .09, .55), (.155, .055, .35), (.20, .075, .3), (.235, .068, .3), (.262, .015, .05), (.30, 0, 0))
+def pier(W, x, z, y0, ycap, core=0.36, shafts=None, m=40, drum=1.1, cap=True, base=True, broken=None, area=None, mat='ashlar', seed=0, capH=0.42, plinth=0.16, lean=(0, 0), capout=0.13, bs=1.0):
     """base mouldings, drums with real joints, bell capital with stiff-leaf lumps, abacus. broken: y where the shaft is snapped off"""
-    r = np.random.default_rng(77 + seed); shafts = shafts if shafts is not None else [(k * math.pi / 4, core * (1.0 if k % 2 == 0 else 0.93), 0.13 if k % 2 == 0 else 0.085) for k in range(8)]
+    r = rng(77 + seed); shafts = shafts if shafts is not None else [(k * math.pi / 4, core * (1.0 if k % 2 == 0 else 0.93), 0.13 if k % 2 == 0 else 0.085) for k in range(8)]
     th, R0 = pier_section(core, shafts, m); rings = []; sR = np.convolve(np.concatenate([R0[-4:], R0, R0[:4]]), np.ones(5) / 5, 'same')[4:-4]
     def ring(y, off=0.0, k=0.0, face=1.0, lump=0.0, ph=0.0): rr = R0 * (1 - k) + (sR.max() * 0.98) * k + off; rings.append((y, rr + lump * np.abs(np.cos((th - ph) * 4)) ** 2 if lump else rr, face))
     y = y0; top = ycap if broken is None else broken
@@ -309,7 +314,7 @@ def breakup(W, q, r, y, w, depth, mat, tilt, dy, area, sides, crack=0.16, chips=
         W.slab(s2, y, w, depth, mat, tilt * (1.6 if len(parts) > 1 else 1), dy, area, sides=sides, rnd=rn)
 def paving(W, x0, x1, z0, z1, y, seed=0, row=(0.55, 0.85), length=(0.6, 1.25), mat='flag', miss=0.0, crack=0.16, axis='z', area=None, clipf=None, tilt=0.006, dy=0.006, gap=0.007, w=0.016, yf=None, missf=None, depth=0.1):
     """irregular coursed flags; rows advance along axis. clipf(poly)->poly trims to a shape. yf(x,z)->height"""
-    r = np.random.default_rng(5000 + seed); u0, u1, v0, v1 = (z0, z1, x0, x1) if axis == 'z' else (x0, x1, z0, z1); u = u0; out = []
+    r = rng(5000 + seed); u0, u1, v0, v1 = (z0, z1, x0, x1) if axis == 'z' else (x0, x1, z0, z1); u = u0; out = []
     while u < u1 - 0.05:
         e = u + r.uniform(*row); e = u1 if u1 - e < 0.35 else e; v = v0; first = True
         while v < v1 - 0.03:
@@ -323,7 +328,7 @@ def paving(W, x0, x1, z0, z1, y, seed=0, row=(0.55, 0.85), length=(0.6, 1.25), m
         breakup(W, q, r, y if yf is None else yf(c[0], c[1]), w, depth, mat, tilt, dy, area, miss > 0 or missf is not None, crack)
 def stairs(W, axis, a0, a1, y0, y1, n, w0, w1, seed=0, mat='flag', length=(0.7, 1.5), area=None, nose=0.02, worn=0.022, ends=(1, 1)):
     """solid step stones with worn hollows in the walking line; tread tops sit half a riser off the ramp, like the colliders"""
-    r = np.random.default_rng(9000 + seed); dy = (y1 - y0) / n; da = (a1 - a0) / n; climb = (dy > 0) == (da > 0)
+    r = rng(9000 + seed); dy = (y1 - y0) / n; da = (a1 - a0) / n; climb = (dy > 0) == (da > 0)
     for i in range(n):
         top = y0 + (i + 0.5) * dy; b0, b1 = a0 + i * da, a0 + (i + 1) * da; lo, hi = min(b0, b1), max(b0, b1); lo, hi = (lo - nose, hi) if climb else (lo, hi + nose); v = w0
         while v < w1 - 0.02:

@@ -3,6 +3,7 @@ from drapery import *
 import mats, props
 from mats import C, finish, compose
 OUT = REPO + '/public/models/cast/'; RES = float(os.environ.get('CAST_RES', '1'))
+GL44 = np.eye(4); GL44[:3, :3] = GL2BL
 def retweak(tw):
     """change bone lengths for everything authored afterwards (same meaning as wardrobe's userData.tweak)"""
     REST[:] = rest(lambda n, t: t * tw.get(n, 1)); JP[:] = REST[:, :3, 3] @ GL2BL.T; AM[:] = pose_mats(A_POSE)
@@ -19,7 +20,7 @@ def cached(key, o, fn):
     if os.environ.get('CAST_CACHE') and os.path.exists(f): set_verts(o, np.load(f)); return
     fn(); np.save(f, verts(o))
 class Suit:
-    def __init__(s, name, tweak=None): reset(); s.name = name; s.tweak = tweak; (retweak(tweak) if tweak else None); s.objs = []; s.specs = []; s.cb = []; s.cp = []; s.man = mannequin(); to_pose(s.man); s.body = []; s.dens = {}
+    def __init__(s, name, tweak=None): reset(); s.name = name; s.tweak = tweak; (retweak(tweak) if tweak else None); s.objs = []; s.specs = []; s.cb = []; s.cp = []; r0 = rest(); s.man = mannequin(); (to_pose(s.man, np.array([GL44 @ a @ np.linalg.inv(b) @ GL44.T for a, b in zip(REST, r0)])) if tweak else None); to_pose(s.man); s.body = []; s.dens = {}
     def part(s, file, mat0, keep=None, target=None, src=True, grow=0.0):
         o = part('Modular Parts/' + file, mat0=mat0); decimate(o, target) if target else None; to_pose(o); keep_faces(o, keep) if keep else None; set_verts(o, verts(o) + vnormals(o) * grow) if grow else None; smooth(o, 50); s.objs.append(o); s.body.append(o) if src else None; return o
     @property
@@ -44,6 +45,28 @@ class Suit:
                 if W[v, k] > 1e-3: gs[I[v, k]].add([v], float(W[v, k]), 'ADD')
         s.cb += names; s.cp += list(g.ctrl.reshape(-1, 3)); s.specs.append(g.spec(src or s.src, reach)); smooth(o, 60); s.objs.append(o); return o
     def rigid_cloth(s, o, prefix, i): o.vertex_groups.clear(); o.vertex_groups.new(name=f'{prefix}_{i}').add(list(range(len(o.data.vertices))), 1.0, 'REPLACE'); smooth(o, 40); s.objs.append(o); return o
+    def unwrap(s, o): (o.data.uv_layers.new(name='UVMap') if not o.data.uv_layers else None); select([o]); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(); bpy.ops.object.mode_set(mode='OBJECT')
+    def coif(s, mat, n=420, z=1.47):
+        """dark filler under hoods and helms, from the mannequin's head"""
+        hd = duplicate(s.man, 'coif'); keep_faces(hd, lambda c: c[:, 2] > z); set_mat(hd, mat); decimate(hd, n); s.unwrap(hd); smooth(hd); s.objs.append(hd); return hd
+    def torso(s): m = duplicate(s.man, 'torso'); W = weight_matrix(m, BONES); a = sum(W[:, i] for i, n in enumerate(BONES) if any(k in n for k in ('arm', 'hand', 'index', 'middle', 'ring', 'pinky', 'thumb'))); bm = bmesh.new(); bm.from_mesh(m.data); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[v for v in bm.verts if a[v.index] > 0.75], context='VERTS'); bm.to_mesh(m.data); bm.free(); m.hide_render = True; return m
+    def wrap(s, tree, a, b, t0, t1, turns, w, seed, mat, cross=False, off=0.0025, thick=0.0026, seg=12): A, B = jp(a), jp(b); return s.mesh(spiral(tree, A + (B - A) * t0, A + (B - A) * t1, turns, w, off, thick, seg, seed=seed, cross=cross), mat, None, 'wrap', 1)
+    def panel(s, tree, pre, xs, front, z, L, mat, amp=.010, seed=0, cols=5, rows=6, flare=.03, off=.018, yc=.03, drop=.10, fine=(17, 13), pleats=2.4, reach=None, hem_=None, **kw):
+        """torn cloth hanging from the hips (or anywhere on the trunk) at height z between xs"""
+        d = [0, -1 if front else 1, 0]; tp = [(x, yc + d[1] * (outer(tree, (x, yc, z), d, .4) + off), z - drop * abs(x)) for x in xs]; P = cape_grid(*fine, tp, L, amp=amp, pleats=pleats, flare=flare, hem=hem_); opt = dict(back=0.05, gravity=9.8, bend=.25, drag=.8, carry=.55, skinT=.022); opt.update(kw); g = Grid(pre, P, rows, cols, **opt); RE = reach or [0, .03, .12, .3, .6, 1, 1.4, 1.8, 2.2, 2.6]; o = s.cloth(g, lambda i, j: RE[i], mat=mat); r, c = attr_rc(o); R, K = fine; W = abs(xs[-1] - xs[0]); hem(o, c / (K - 1) * W + seed, (R - 1 - r) / (R - 1) * L, np.minimum(c, K - 1 - c) / (K - 1) * W); return o
+    def chain(s, pre, P, reach, src=None, **kw):
+        """a string of cloth bones along P; bind things to it with rigid_cloth(o, pre, i) or cord()"""
+        P = np.asarray(P, float); s.cb += [f'{pre}_{i}' for i in range(len(P))]; s.cp += list(P); t = obj_from('_c', P, []); W = transfer(t, src or s.src).astype(float); delete(t); od = np.argsort(-W, 1)[:, :4]; w = np.take_along_axis(W, od, 1); w[w < .02] = 0; w /= w.sum(1, keepdims=True); W2 = np.zeros_like(W); np.put_along_axis(W2, od, w, 1); T = unpose(P, W2); us = sorted(set(od[w > 0].tolist())); ix = {b: i for i, b in enumerate(us)}; f = lambda a, d=4: [round(float(x), d) for x in np.asarray(a).ravel()]
+        s.specs.append({'id': pre, 'prefix': pre, 'rows': len(P), 'cols': 1, 'pos': f(T @ BL2GL.T), 'shape': f(P @ BL2GL.T), 'bones': [BONES[b] for b in us], 'skin': [ix.get(int(b), 0) if q > 0 else 0 for b, q in zip(od.ravel(), w.ravel())], 'weight': f(w), 'reach': f(reach), **kw})
+    def cord(s, vfu, mat, pre, P):
+        """bind a mesh that lies along the chain P smoothly to its links"""
+        o = obj_from(pre + '_cord', vfu[0], vfu[1], vfu[2], mat); fix_winding(o); smooth(o); P = np.asarray(P, float); gs = [o.vertex_groups.new(name=f'{pre}_{i}') for i in range(len(P))]
+        for i, q in enumerate(verts(o)):
+            b = (9, 0, 0)
+            for k in range(len(P) - 1): d = P[k + 1] - P[k]; t = float(np.clip((q - P[k]) @ d / (d @ d), 0, 1)); b = min(b, (np.linalg.norm(P[k] + d * t - q), k, t))
+            for k, w in ((b[1], 1 - b[2]), (b[1] + 1, b[2])):
+                if w > 1e-3: gs[k].add([i], w, 'ADD')
+        s.objs.append(o); return o
     def pack(s, o, w, h):
         select([o]); bpy.context.scene.tool_settings.use_uv_select_sync = True; bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale(); bpy.ops.object.mode_set(mode='OBJECT')
         u = uv_get(o); me = o.data; m = get_mat(o); lt = np.zeros(len(me.polygons), np.int32); me.polygons.foreach_get('loop_total', lt); lm = np.repeat(m, lt); k = np.ones(len(lm))

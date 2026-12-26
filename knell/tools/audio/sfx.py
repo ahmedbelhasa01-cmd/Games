@@ -67,7 +67,7 @@ def _(r): return tight(layer((lp(speed(cut(s('creak', r.k(3)), r.u(.2, .9), None
 def _(r): c = grab(('chain', 'chain_long')[r.i % 2], r, .3, fi=.01, fo=.16); return tight(layer((hp(speed(c, r.u(-3, 2)), 500), 0, 0), (decay(speed(s('tamb2', r.k(4)), r.u(-9, -5)), .25), r.u(0, .04), -10), (decay(speed(s('brake_soft'), r.u(-7, -2)), .1), .01, -13), n=.38))
 @snd('step_drowned', 6, -19, -9)
 def _(r): u = r.u; w = env(bp(grab('water', r, .35), 300, 7000), [(0, .3), (.01, 1), (.12, .4), (.35, 0)]); return tailcut(tight(layer((lp(speed(s('clap', 6 + r.k(4)), u(-13, -9)), 2200), 0, -1), (lp(heel(r, 0, 3), 700), 0, -4), (speed(w, u(-4, -1)), .004, -3), (env(bp(grab('stream', r, .45), 300, 4000), [(0, 0), (.12, .8), (.45, 0)]), .08, -12), n=.55)))
-@snd('step_pall', 6, -18, -5)
+@snd('step_pall', 6, -18, -6)
 def _(r): u = r.u; return tailcut(tight(layer((hp(s('bd_mid', r.k(3)), 50), 0, -2), (boot(r, 1), 0, -4), (speed(s('sheet_low', r.k(3)), u(-1, 3)), 0, -7), (hp(grab('chain_long', r, .35, fi=.004, fo=.2), 700), .015, -9), (grit(r, .2, 500, 5000), .02, -11), n=.7)))
 @snd('step_boss', 6, -13, 1, ceil=-1.2)
 def _(r): 
@@ -80,7 +80,7 @@ def _(r):
 # ------------------------------------------------------------------ swings (onset at once, body follows the active window)
 def ring(r, a, st, t60, hpf): return hp(decay(speed(s(a, r.k(count(a))), st), t60), hpf)
 SW = {  # seconds, band path, width, extra layers
-    'light': (6, .27, [(0, 650, -8), (.35, 2100, 0), (.6, 1500, -2), (1, 500, -14)], .5, -18, -9), 'heavy': (5, .36, [(0, 420, -8), (.4, 1500, 0), (.6, 1000, -2), (1, 320, -14)], .6, -17, -7), 'great': (5, .5, [(0, 170, -8), (.42, 720, 0), (.62, 480, -2), (1, 150, -12)], .72, -16, -5), 'pike': (5, .25, [(0, 900, -10), (.45, 3000, 0), (.65, 2300, -4), (1, 800, -16)], .42, -18, -9), 'spade': (5, .48, [(0, 200, -8), (.4, 850, 0), (.6, 520, -2), (1, 170, -12)], .65, -16, -5), 'claw': (5, .22, [(0, 380, -6), (.35, 1100, 0), (1, 300, -12)], .6, -19, -9), 'maul': (6, .78, [(0, 75, -8), (.4, 330, 0), (.62, 210, -2), (1, 70, -10)], .85, -14, 0)}
+    'light': (6, .27, [(0, 650, -8), (.35, 2100, 0), (.6, 1500, -2), (1, 500, -14)], .5, -18, -4), 'heavy': (5, .36, [(0, 420, -8), (.4, 1500, 0), (.6, 1000, -2), (1, 320, -14)], .6, -17, -5), 'great': (5, .5, [(0, 170, -8), (.42, 720, 0), (.62, 480, -2), (1, 150, -12)], .72, -16, -5), 'pike': (5, .25, [(0, 900, -10), (.45, 3000, 0), (.65, 2300, -4), (1, 800, -16)], .42, -18, -3), 'spade': (5, .48, [(0, 200, -8), (.4, 850, 0), (.6, 520, -2), (1, 170, -12)], .65, -16, -5), 'claw': (5, .22, [(0, 380, -6), (.35, 1100, 0), (1, 300, -12)], .6, -19, -4), 'maul': (6, .78, [(0, 75, -8), (.4, 330, 0), (.62, 210, -2), (1, 70, -10)], .85, -14, 0)}
 def swing(kind):
     _, sec, pts, w, *_x = SW[kind]
     def f(r):
@@ -138,7 +138,7 @@ def _(r):
     return tailcut(tight(layer((clashing(r, -4, 1.0), 0, -2), (decay(speed(s('anvil', k(3)), u(-14, -10)), 1.1), 0, -5), (speed(s('sheet_low', k(3)), u(-2, 2)), 0, -2), (hp(s('bd_open', k(4)), 45), 0, -4), (speed(grit(r, .4, 300, 7000), -3), .01, -9), *deb, n=1.5)))
 @snd('ring_off', 4, -20, -12)
 def _(r): return tailcut(tight(hp(layer((decay(speed(s('anvil', r.k(3)), r.u(-8, -3)), 1.2), 0, 0), (decay(speed(s('triangle', r.k(2)), r.u(-17, -13)), 1.0), 0, -8)), 500)))
-@snd('draw', 4, -20, -10, tol=.05)
+@snd('draw', 4, -20, -6, tol=.05)
 def _(r): u = r.u; a = env(hp(speed(s('cym_scrape', r.i % 3), u(0, 3)), 1800), [(0, .2), (.12, 1), (.5, .25), (.9, 0)]); return tailcut(tight(layer((env(bp(speed(s('slide_l', r.k(6)), u(3, 6)), 1500, 11000)[:S(.3)], [(0, .2), (.18, 1), (.3, 0)]), 0, -2), (a, .08, -4), (speed(s('touch', r.k(8)), -3), 0, -5), (decay(speed(s('anvil_soft', r.k(3)), u(-4, 0)), .5), .16, -11), n=1.0), -30))
 @snd('weapon_drop', 5, -16, -4)
 def _(r):
@@ -148,7 +148,7 @@ def _(r):
 # ------------------------------------------------------------------ bodies
 @snd('thud', 5, -16, -5)
 def _(r): return tailcut(tight(layer((hp(s('bd_mid', r.k(3)), 48), 0, 0), (lp(speed(s('body_hard', r.k(12)), r.u(-9, -5)), 1400), 0, -3), (bp(speed(s('slide_s', r.k(8)), -6), 250, 5000), .01, -9), (grit(r, .2, 500, 5000), .02, -13), n=.6)))
-@snd('thud_heavy', 5, -13, -1, ceil=-1.2)
+@snd('thud_heavy', 5, -13, -3, ceil=-1.2)
 def _(r): u, k = r.u, r.k; return tailcut(tight(layer((hp(s('bd_open', k(4)), 44), 0, 0), (hp(s('mallet_big', k(3)), 45), .004, -5), (speed(s('body_hard', k(12)), u(-10, -7)), 0, -4), (bp(speed(s('slide_s', k(8)), -8), 200, 5000), .015, -8), (hp(speed(grab('chain', r, .3), -3), 600), .03, -14), (grit(r, .3, 400, 6000), .02, -11), n=.9)))
 @snd('bodyfall', 5, -15, -4)
 def _(r): u, k = r.u, r.k; b = u(.13, .2); return tailcut(tight(layer((lp(speed(s('knock', k(17)), u(-7, -4)), 900), 0, -5), (hp(s('bd_mid', k(3)), 48), b, 0), (speed(s('body_hard', k(12)), u(-9, -6)), b, -3), (bp(speed(s('slide_s', k(8)), u(-8, -5)), 220, 5500), b - .04, -5), (s('hand_soft', k(6)), b + u(.12, .18), -8), (lp(speed(s('tamb', k(8)), -9), 5000), b + .02, -20), n=.95)))
@@ -284,7 +284,7 @@ def mourn(r, t, st, sp=.8, fall=-1.5): v = sway(r, speed(V(t, 86, sp), st + r.u(
 E_ = lambda y: tailcut(tight(hp(y, 70), -32), -46)
 @snd('drowned_alert', 4, -18, -5, tol=.08)
 def _(r): return E_(drowned(r, ('ヴおおおお', 'あああう', 'おおううう', 'ううああ')[r.i], -4))
-@snd('drowned_attack', 5, -18, -6, tol=.08)
+@snd('drowned_attack', 5, -18, -4, tol=.08)
 def _(r): return E_(drowned(r, ('があっ', 'ああっ', 'うああっ', 'ごおっ', 'ぐああ')[r.i], -3, sp=1.0))
 @snd('drowned_hurt', 5, -18, -6, tol=.05)
 def _(r): return E_(drowned(r, ('ぐっ', 'がっ', 'ごふっ', 'うぐっ', 'おっ')[r.i], -2, sp=1.1))
@@ -292,11 +292,11 @@ def _(r): return E_(drowned(r, ('ぐっ', 'がっ', 'ごふっ', 'うぐっ', '�
 def _(r): return E_(env(drowned(r, ('おおおお', 'ああああう', 'ごおおお', 'うううああ')[r.i], -5, sp=.6, bub=-3, fall=-7), [(0, 1), (.8, .8), (2.4, 0)]))
 @snd('drowned_idle', 4, -22, -10, tol=.15)
 def _(r): return E_(drowned(r, ('うううう', 'おおおう', 'んんんん', 'ああう')[r.i], -6, sp=.55, bub=-4))
-@snd('mourner_alert', 4, -19, -6, tol=.12)
+@snd('mourner_alert', 4, -19, -2, tol=.12)
 def _(r): return E_(mourn(r, ('はああああ', 'ひゅううう', 'あああああ', 'ふうううう')[r.i], 1))
-@snd('mourner_attack', 5, -19, -7, tol=.08)
+@snd('mourner_attack', 5, -19, -2, tol=.08)
 def _(r): return E_(mourn(r, ('はっ', 'ふっ', 'せいっ', 'はあっ', 'しっ')[r.i], 2, 1.05))
-@snd('mourner_hurt', 5, -19, -6, tol=.05)
+@snd('mourner_hurt', 5, -19, -3, tol=.05)
 def _(r): return E_(mourn(r, ('くっ', 'あっ', 'うっ', 'かはっ', 'ぐっ')[r.i], 2, 1.05))
 @snd('mourner_death', 4, -19, -5, tol=.1)
 def _(r): return E_(env(mourn(r, ('ああああああ', 'はああああ', 'うううああ', 'あああう')[r.i], 2, .62, -6), [(0, 1), (.7, .6), (1.9, 0)]))
@@ -317,7 +317,7 @@ def _(r): return E_(me(r, ('ぐっ', 'うっ', 'かっ', 'あぐっ', 'くうっ
 def _(r): return E_(layer((me(r, ('があっ', 'ぐああっ')[r.i], 0, .9), 0, 0), (bp(speed(s('exhale'), -3), 200, 4000), .7, -5), n=2.0))
 # ------------------------------------------------------------------ far sounds of the place, scattered by the game around the listener
 @snd('amb_drip', 8, -24, -12, tol=.03)
-def _(r): x = s('drops', r.k(count('drops'))); d = slices('drops', .3, .15, .004, r.k(count('drops'))) or [0]; x = cut(x, d[r.k(len(d))], None)[:S(.7)]; return tailcut(tight(layer((decay(speed(x, r.u(-5, 6)), .5), 0, 0), (decay(speed(s('chime_D5'), r.u(3, 9)), .12), 0, -22), n=.8)))
+def _(r): j = r.k(count('drops')); x = s('drops', j); d = slices('drops', .3, .15, .004, j) or [0]; x = cut(x, d[r.k(len(d))], None)[:S(.7)]; return tailcut(tight(layer((decay(speed(x, r.u(-5, 6)), .5), 0, 0), (decay(speed(s('chime_D5'), r.u(3, 9)), .12), 0, -22), n=.8)))
 @snd('amb_creak', 5, -24, -10, tol=.3, dur=(1, 6))
 def _(r): return tailcut(tight(lp(layer((env(sway(r, np.concatenate([groan(r, r.i % 3, r.u(-15, -10), 2.6)] * 1), -2), [(0, .3), (.8, 1), (2.6, 0)]), 0, 0), (groan(r, r.k(3), -20, 3), .5, -5), (decay(speed(s('sheet_low', r.k(3)), -12), 1.2), r.u(.9, 1.6), -14), n=3.6), 2200), -30))
 @snd('amb_chain', 4, -26, -12, tol=.1)

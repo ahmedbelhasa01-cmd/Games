@@ -19,9 +19,9 @@ export const LOOKS: Record<MoodId, Look> = {
   dusk,
   title: { ...dusk, fog: 0.012, pool: 0.1, exposure: 1.05, vig: 0.5, bloom: 0.075, corona: 0.8 },
   cloister: { ...dusk, fog: 0.014, pool: 0.17, ambI: 1.7, backI: 1.6, fogSun: 0.5, dark: 0.2, veil: 0.4, fillI: 0.12, edge: 1, exposure: 1.4, env: 0.95 },
-  nave: { ...dusk, fog: 0.019, pool: 0.12, ambI: 1.05, backI: 1.05, fogSun: 0.62, cap: 0.7, dark: 0.22, veil: 0.8, fillI: 0.12, edge: 1, exposure: 1.35, env: 0.8, vig: 0.5 },
+  nave: { ...dusk, fog: 0.013, pool: 0.07, ambI: 1.05, backI: 1.05, fogSun: 0.62, cap: 0.7, dark: 0.13, veil: 0.8, fillI: 0.1, edge: 1.1, exposure: 1.3, env: 0.8, vig: 0.5 },
   boss1: { ...dusk, fog: 0.0085, pool: 0.09, contrast: 0.4, edge: 0.7 },
-  boss2: { ...dusk, sun: 0xffa784, sunI: 6, disc: 1.7, discI: 5, corona: 0.55, sink: 4.2, amb: 0x5d6068, ambI: 0.42, back: 0x33373f, backI: 0.42, fogSun: 0.34, fog: 0.0105, pool: 0.15, zen: 0x14171c, hor: 0x3a302f, cloud: 0x1a1a1e, rim: 0xbd8c78, cover: 0.68, env: 0.6, dark: 0.2, fill: 0x9aa8b8, fillI: 0.13, edge: 0.95, ember: 0.15, exposure: 1.18, bloom: 0.08, contrast: 0.4, sat: 0.86, vig: 0.5, shadow: 0xc6d0da, high: 0xfff2e8 },
+  boss2: { ...dusk, sun: 0xff8a5e, sunI: 4.2, disc: 1.8, discI: 7, corona: 0.9, sink: 4.4, amb: 0x59636e, ambI: 0.2, back: 0x3a424c, backI: 0.26, fogSun: 0.13, g: 0.8, gMix: 0.42, cap: 0.6, fog: 0.0105, pool: 0.14, zen: 0x101318, hor: 0x2a2524, cloud: 0x15161a, rim: 0x8d5a48, cover: 0.68, env: 0.62, dark: 0.22, fill: 0x9db0c4, fillI: 0.16, edge: 1.25, ember: 0.12, exposure: 1.2, bloom: 0.08, contrast: 0.36, sat: 0.95, vig: 0.45, shadow: 0xc4d2e0, high: 0xfff0e4 },
   death: { ...dusk, sunI: 7, fog: 0.016, exposure: 0.62, sat: 0.35, vig: 0.75, contrast: 0.45 },
   victory: { ...dusk, sun: 0xfff3dc, sunI: 10, discI: 3, amb: 0xb4bfc4, ambI: 0.95, back: 0x7f8d99, backI: 0.75, fogSun: 0.42, zen: 0x6f7d89, hor: 0xb3bcbd, cloud: 0x79858d, cover: 0.4, pool: 0.09, env: 0.95, exposure: 1.08, contrast: 0.22, sat: 0.8, vig: 0.25, shadow: 0xd6e2ea, high: 0xfffdf4 },
 };

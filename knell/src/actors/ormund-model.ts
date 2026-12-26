@@ -12,6 +12,8 @@ import { ormundTweak } from './ormund-rig';
 type Side = 'l' | 'r'; const SIDES: Side[] = ['l', 'r'];
 interface StrandDef { name: string; anchor: string; pts: [number, number, number][]; bones: string[]; r: number[]; m: number[]; bell: number }
 interface Extras { cloth: ClothSpec[]; strands: StrandDef[]; bell: { pos: [number, number, number]; tilt: number; roll: number }; hand: number }
+/** how far the smoulder has eaten into the hem: > 0 is gone */
+const HEM = 'float hemField(){ return uHeat <= 0. ? -1. : vFx.x + (on(vRest * 26.) * .65 + on(vRest * 83.) * .35) * .26 - (1.27 - .20 * uHeat); }';
 export interface OrmundModel extends BossModel {
   /** world position of the fire inside the bell */ glowPos: (out?: Vector3) => Vector3; /** 0..1, what glow() settled on this frame */ heat: number;
   /** snap cloth and chains to the current pose (after a cut or teleport) */ settle: () => void;
@@ -47,13 +49,15 @@ float ashField(){ float n = on(vRest * 8.) * .5 + on(vRest * 23.) * .3 + on(vRes
 `;
 const VERT = '#include <common>\nvarying vec3 vRest; varying vec4 vFx;\n#ifdef HAS_FX\nattribute vec4 _fx;\n#endif';
 function patch(m: MeshStandardMaterial | MeshDepthMaterial, fx: Fx, kind: 'body' | 'cloth' | 'bell' | 'gear', depth = false) {
-  m.customProgramCacheKey = () => `ormund|${kind}|${depth ? 1 : 0}`; m.defines = { ...m.defines, ...(kind === 'bell' || kind === 'cloth' ? { HAS_FX: '' } : {}) };
+  m.customProgramCacheKey = () => `ormund|${kind}|${depth ? 1 : 0}`; m.defines = { ...m.defines, HAS_FX: '' };
   m.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
     s.uniforms.uAsh = fx.ash; s.uniforms.uFlash = fx.flash; s.uniforms.uGlow = fx.glow; s.uniforms.uHeat = fx.heat; s.uniforms.uTime = fx.time;
     s.vertexShader = s.vertexShader.replace('#include <common>', VERT).replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;\n#ifdef HAS_FX\nvFx = _fx;\n#else\nvFx = vec4(0.);\n#endif');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE);
-    if (depth) { s.fragmentShader = s.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\nif (uAsh > 0. && ashField() < 0.) discard;'); return; }
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE + HEM);
+    const hem = kind === 'cloth' ? 'float burn = hemField(); if (burn > 0.) discard;' : '';
+    if (depth) { s.fragmentShader = s.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\nif (uAsh > 0. && ashField() < 0.) discard; ' + hem); return; }
     s.fragmentShader = s.fragmentShader.replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+  ${hem} ${ALB[kind]}
   float ashE = 1.; if (uAsh > 0.) { ashE = ashField(); if (ashE < 0.) discard; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .046, .044) * (.6 + .8 * on(vRest * 60.)), smoothstep(.0, .25, uAsh) * (1. - smoothstep(.05, .4, ashE))); }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   const vec3 EMBER = vec3(1., .115, .018);
@@ -62,11 +66,20 @@ function patch(m: MeshStandardMaterial | MeshDepthMaterial, fx: Fx, kind: 'body'
   if (uFlash > 0.) { float f = 1. - saturate(dot(normal, normalize(vViewPosition))); totalEmissiveRadiance += vec3(.82, .9, 1.) * uFlash * (.04 + .45 * f * f * f); }`);
   };
 }
+const ALB: Record<string, string> = {
+  body: 'float char = vFx.x * uHeat * smoothstep(.40, .62, on(vRest * 19.)); diffuseColor.rgb *= 1. - .8 * char;', gear: 'float char = vFx.x * uHeat * smoothstep(.34, .58, on(vRest * 19.)); diffuseColor.rgb *= 1. - .8 * char;',
+  cloth: 'if (!gl_FrontFacing) diffuseColor.rgb *= .42; diffuseColor.rgb *= 1. - .85 * smoothstep(-.17, -.03, burn) * uHeat;', bell: '',
+};
 const EMIT: Record<string, string> = {
-  body: '', gear: '',
-  cloth: '',
-  // fx.x: inside of the bell and the broken faces
-  bell: `float fl = .72 + .28 * on(vec3(vRest.xy * 9., uTime * 2.3)) + .25 * (on(vec3(vRest.zy * 21., uTime * 4.1)) - .5); totalEmissiveRadiance += EMBER * vFx.x * fl * uGlow * 7.;`,
+  // rope that caught: sparks creeping in the char
+  body: 'totalEmissiveRadiance += EMBER * char * smoothstep(.70, .86, on(vRest * 95. + vec3(0., -uTime * .35, 0.)) * .6 + on(vRest * 31. + uTime * .25) * .5) * 3.2;', gear: 'totalEmissiveRadiance += EMBER * char * smoothstep(.70, .86, on(vRest * 95. + vec3(0., -uTime * .35, 0.)) * .6 + on(vRest * 31. + uTime * .25) * .5) * 3.2;',
+  // the hem smoulders back from its edge
+  cloth: 'if (uHeat > 0.) totalEmissiveRadiance += EMBER * uHeat * smoothstep(-.022, -.002, burn) * (2.2 + 4. * on(vRest * 40. + uTime * .7));',
+  // fx: x inside, y nearness to the lip, z nearness to a crack (outside only), w broken faces. While he is whole the inside stays black and only the broken edge draws a hairline when he winds up
+  bell: `float fl = .74 + .26 * on(vec3(vRest.xy * 9., uTime * 2.3)) + .3 * (on(vec3(vRest.zy * 21., uTime * 4.1)) - .5);
+  float wind = smoothstep(.22, 1., uGlow); totalEmissiveRadiance += EMBER * fl * (vFx.w * vFx.w * wind * wind * 2.6 + vFx.w * uHeat * (1.4 + 6. * uGlow));
+  if (uHeat > 0.) { totalEmissiveRadiance += (EMBER + vec3(0., .10, .02) * uGlow) * vFx.x * uHeat * fl * mix(.10, 1., vFx.y * vFx.y) * (1.1 + 6.5 * uGlow);
+    float ve = 1. - abs(on(vRest * 27.) * 2. - 1.), v2 = 1. - abs(on(vRest * 61. + 7.) * 2. - 1.), nz = vFx.z; totalEmissiveRadiance += EMBER * uHeat * (smoothstep(.0, .06, max(ve, v2 * .985) - (1.30 - .42 * nz)) * (.9 + 3.6 * uGlow) + pow(nz, 5.) * .10 * (.4 + uGlow)) * step(.02, nz) * fl; }`,
 };
 
 export async function loadOrmund(lib: ClipLibrary, onProgress?: (k: number) => void): Promise<OrmundKit> {
@@ -138,7 +151,7 @@ export async function loadOrmund(lib: ClipLibrary, onProgress?: (k: number) => v
       caps.forEach((c, i) => { c.pa.copy(c.a); c.pb.copy(c.b); world(g.pos(capDef[i].a, c.a)); world(g.pos(capDef[i].b, c.b)); if (snap) { c.pa.copy(c.a); c.pb.copy(c.b); } }); swing(dt, a, S, snap, world); st.dirty = false;
       // ---- light and fire
       st.glow = damp(st.glow, st.glowT, st.glowT > st.glow ? 9 : 4, dt); st.heat += clamp(st.heatT - st.heat, -dt * st.heatRate, dt * st.heatRate); st.flash = damp(st.flash, 0, 9, dt); if (st.flash < 0.004) st.flash = 0; const tk = st.tollK * Math.exp(-st.tollT * 2.2);
-      model.heat = st.glow; fx.glow.value = (0.10 + 0.9 * st.glow + 0.35 * st.heat + tk * 0.5); fx.heat.value = smooth(st.heat); fx.flash.value = st.flash; fx.time.value = st.time; if (bellMesh?.morphTargetInfluences?.length) bellMesh.morphTargetInfluences[0] = fx.heat.value;
+      model.heat = st.glow; fx.glow.value = st.glow + tk * 0.45; fx.heat.value = smooth(st.heat); fx.flash.value = st.flash; fx.time.value = st.time; if (bellMesh?.morphTargetInfluences?.length) bellMesh.morphTargetInfluences[0] = fx.heat.value;
     };
     const anchorNow = new Vector3();
     const swing = (dt: number, a: Actor, S: number, snap: boolean, world: (p: Vector3) => Vector3) => {
