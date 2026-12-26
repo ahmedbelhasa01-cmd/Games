@@ -20,7 +20,8 @@ def bell(force=1.0, sec=9.0, crack=1.0, seed=0, strike=True, base=D2):
         clk = decay(tuned(s('brake_susp', 1), 637, 5.1 * base * 1.31), .7); y = mix((y, 0, 0), (norm(b), 0, -15 + 5 * crack * force, .15), (norm(clk), .002, -16 + bright * .5, -.1), n=N)
     if strike:
         hit = mix((norm(speed(s('brake', 1), -13 + r.uniform(-.6, .6))), 0, -3), (norm(speed(s('anvil', r.integers(3)), -17)), 0, -9 + bright * .5), (norm(lp(s('bd_open', r.integers(4)), 260)), 0, -1), (norm(hp(speed(s('sheet_low', r.integers(3)), -3), 70)), 0, -8), n=1.6); y = mix((y, 0, 0), (norm(shelf(hit, 2500, -6 + bright * .5)), 0, -5 - 4 * (1 - force)), n=N)
-    y = hp(y, 48 * k, 2); y = peq(y, 146.8 * k, 1.5, 1.2); w = 1 + .06 * force * np.sin(2 * np.pi * (.83 + .2 * r.random()) * np.arange(len(y)) / SR)  # slow swing of the hung bell
+    y = hp(y, 48 * k, 2); y = shelf(y, 300, 5 * min(1, force + .2));  # small speakers live on the partials above the hum
+    w = 1 + .06 * force * np.sin(2 * np.pi * (.83 + .2 * r.random()) * np.arange(len(y)) / SR)  # slow swing of the hung bell
     return fade(norm(mul(y, w), -1), .0008, min(1.8, sec * .3))
 def small(f, sec=2.2, seed=0, force=1.0):
     """one of the yoke's small bells"""

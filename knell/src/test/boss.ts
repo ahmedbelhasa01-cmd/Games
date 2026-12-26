@@ -13,7 +13,7 @@ import { loadOrmund, type OrmundModel } from '../actors/ormund-model';
 import { greySword } from './greybox';
 import { RenderPipeline } from '../render/pipeline';
 const q = new URLSearchParams(location.search); const W = +(q.get('w') ?? 1280), H = +(q.get('h') ?? 720); const canvas = document.querySelector('canvas')!; canvas.width = W; canvas.height = H;
-const lib = new ClipLibrary(); const [, ph, g, kit] = await Promise.all([lib.load('/anim/'), Physics.create(), new GLTFLoader().loadAsync('/models/ranger.glb'), loadOrmund(lib)]);
+const lib = new ClipLibrary(); await lib.load('/anim/'); const [ph, g, kit] = await Promise.all([Physics.create(), new GLTFLoader().loadAsync('/models/ranger.glb'), loadOrmund(lib)]);
 const input = new Input(canvas), game = new Game(ph, lib, input); input.script = {}; const S = game.scene;
 const p = (game.player = new Player(game, lib, { name: 'You', team: 'player', model: dressModel(g.scene, lib), hp: 1e6, poise: 1e6 })); p.equip('sword', greySword()); p.use('sword');
 const model = kit.create() as OrmundModel; const boss = new Ormund(game, lib, { name: 'Ormund', team: 'foe', model, scale: ORMUND_SCALE, radius: 0.95, hp: 1280, poise: 230, mass: 40 }); boss.setWeapon(kit.clapper()); game.foes.push(boss); boss.home.set(0, 0, 0); boss.homeYaw = 0;

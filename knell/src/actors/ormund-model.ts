@@ -1,5 +1,5 @@
 // Ormund, the Bell-Worn: skinning, helper joints, hanging weights, cloth and ember state on top of tools/blender/ormund/*.py.
-import { Bone, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Matrix4, Mesh, MeshDepthMaterial, MeshStandardMaterial, NoColorSpace, Object3D, Quaternion, RGBADepthPacking, SkinnedMesh, Skeleton, SRGBColorSpace, Texture, TextureLoader, Vector3, type WebGLProgramParametersWithUniforms } from 'three';
+import { Bone, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Matrix4, Mesh, MeshDepthMaterial, MeshStandardMaterial, NoColorSpace, Object3D, Quaternion, RGBADepthPacking, SkinnedMesh, Skeleton, Sphere, SRGBColorSpace, Texture, TextureLoader, Vector3, type WebGLProgramParametersWithUniforms } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ClipLibrary } from '../anim/clips';
 import type { Rig } from '../anim/rig';
@@ -88,7 +88,7 @@ export async function loadOrmund(lib: ClipLibrary, onProgress?: (k: number) => v
     const fx = newFx(), meshes: Mesh[] = [], own: (MeshStandardMaterial | MeshDepthMaterial)[] = [];
     let bellMesh: SkinnedMesh | null = null;
     for (const [name, kind] of [['body', 'body'], ['cloth', 'cloth'], ['bell', 'bell'], ['gear', 'gear']] as const) {
-      const m = src.get(name); if (!m) continue; const mt = mat(kind); patch(mt, fx, kind); own.push(mt); const sm = new SkinnedMesh(m.geometry, mt); sm.name = 'ormund_' + name; sm.frustumCulled = false; sm.castShadow = sm.receiveShadow = true;
+      const m = src.get(name); if (!m) continue; const mt = mat(kind); patch(mt, fx, kind); own.push(mt); const sm = new SkinnedMesh(m.geometry, mt); sm.name = 'ormund_' + name; sm.frustumCulled = false; sm.boundingSphere = new Sphere(new Vector3(0, 1, 0), 3); sm.castShadow = sm.receiveShadow = true;
       const names = (m.userData.bones as string[]) ?? []; const bs = names.map(n => { const b = byName.get(n); if (!b) throw new Error('ormund: bone ' + n); return b; }); sm.bind(new Skeleton(bs, bs.map(b => b.matrixWorld.clone().invert())), new Matrix4()); root.add(sm); meshes.push(sm); if (name === 'bell') { bellMesh = sm; sm.updateMorphTargets(); }
       const dm = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: mt.side }); patch(dm, fx, kind, true); own.push(dm); sm.customDepthMaterial = dm;
     }

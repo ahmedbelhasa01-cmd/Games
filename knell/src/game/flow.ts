@@ -25,7 +25,7 @@ export class Flow implements System {
   phase: Phase = 'title'; boss: Ormund; dir: Director; lit = false; seenIntro = false; bossDown = false; fighting = false; lost: { amount: number; pos: Vector3 } | null = null; level = 0; deaths = 0; clock = 0; private pickups = new Map<string, Object3D>(); private T = 0; private area = ''; private areaT = 0; private fadeTo = 0; private fadeV = 2; private mood: MoodId = 'title'; private seenAreas = new Set<string>(); private quick = false; private overflow = 0;
   constructor(public k: Kit) {
     const { game: g, lib, wardrobe: w, world, ui } = k; this.dir = new Director(g, k.pipe, ui, () => k.audio);
-    const p = (g.player = new Player(g, lib, { name: 'the Unrung', team: 'player', model: w.character('player'), hp: 100, poise: 30 })); for (const id of ['sword', 'greatsword', 'pike'] as const) p.equip(id, w.weapon(id)); p.owned = ['sword']; p.use('sword');
+    const p = (g.player = new Player(g, lib, { name: 'the Unrung', team: 'player', model: w.character('player'), hp: 100, poise: 30 })); k.pipe.focus = p.pos; for (const id of ['sword', 'greatsword', 'pike'] as const) p.equip(id, w.weapon(id)); p.owned = ['sword']; p.use('sword');
     const a = world.anchors; this.boss = new Ormund(g, lib, { name: 'Ormund', team: 'foe', model: k.boss(), scale: ORMUND_SCALE, radius: 0.95, hp: 1280, poise: 230, mass: 40 }); this.boss.setWeapon(k.clapper()); this.boss.home.copy(a.bossSpawn.pos); this.boss.homeYaw = a.bossSpawn.yaw; this.boss.arenaCentre.copy(world.arena.center); this.boss.arenaR = world.arena.radius - 2; this.boss.onDeath = () => this.bossDies(); this.boss.reset(); g.foes.push(this.boss);
     this.wire(); this.toTitle(true);
   }

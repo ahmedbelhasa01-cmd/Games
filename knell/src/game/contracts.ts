@@ -26,7 +26,7 @@ export interface PipelineApi {
   setQuality: (q: Quality) => void; setMood: (m: MoodId, seconds: number) => void; mood: MoodId; resize: (w: number, h: number, dpr: number) => void;
   render: (dt: number, time: number) => void; /** contact-sheet cameras: same lighting, any size */ renderFrom: (cam: PerspectiveCamera) => void;
   /** pooled local light that also lights the fog; free it when done */ light: (o: { pos: Vector3; color: number; intensity: number; radius: number; flicker?: number }) => LightHandle;
-  /** 0..1 full-screen effects */ fx: { fade: number; fadeColor: number; vignette: number; desaturate: number; hurt: number; blur: number; letterbox: number }; sunDir: Vector3; scene: Scene; info: () => { calls: number; tris: number; textures: number };
+  /** 0..1 full-screen effects */ fx: { fade: number; fadeColor: number; vignette: number; desaturate: number; hurt: number; blur: number; letterbox: number }; sunDir: Vector3; /** what the near shadow map follows */ focus?: Vector3 | null; scene: Scene; info: () => { calls: number; tris: number; textures: number };
 }
 export interface LightHandle { pos: Vector3; color: number; intensity: number; radius: number; free: () => void }
 export type MusicState = 'none' | 'title' | 'explore' | 'boss1' | 'boss2' | 'victory' | 'death';

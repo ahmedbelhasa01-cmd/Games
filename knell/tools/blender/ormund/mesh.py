@@ -41,7 +41,7 @@ def tangents(p):
     N = p.N; Tn = Tn - N * (Tn * N).sum(1, keepdims=True); l = np.linalg.norm(Tn, axis=1, keepdims=True); bad = l[:, 0] < 1e-12; Tn[bad] = np.cross(N[bad], [0.3, .9, .2]); Tn /= np.linalg.norm(Tn, axis=1, keepdims=True) + 1e-20; w = np.where((np.cross(N, Tn) * Bn).sum(1) < 0, -1.0, 1.0)
     return np.hstack([Tn, w[:, None]])
 def weights4(p, names):
-    M = np.zeros((len(p.V), len(names)), F); ix = {n: i for i, n in enumerate(names)}
+    M = np.zeros((len(p.V), max(4, len(names))), F); ix = {n: i for i, n in enumerate(names)}
     for b, w in p.w: M[:, ix[b]] += w
     k = np.argsort(-M, axis=1)[:, :4]; W = np.take_along_axis(M, k, 1); W /= W.sum(1, keepdims=True) + 1e-20; k[W < .002] = 0; W[W < .002] = 0; q = np.round(W * 255).astype(int); q[np.arange(len(q)), q.argmax(1)] += 255 - q.sum(1); return k.astype(np.uint8 if len(names) < 256 else np.uint16), q.astype(np.uint8)
 def write_glb(fn, meshes, extras=None):

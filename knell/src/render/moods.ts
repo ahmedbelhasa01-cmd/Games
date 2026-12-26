@@ -11,17 +11,17 @@ export interface Look {
   exposure: number; bloom: number; contrast: number; sat: number; vig: number; shadow: number; high: number; lift: number; gamma: number;
 }
 const dusk: Look = {
-  sun: 0xfff1da, sunI: 13, disc: 1.25, discI: 4, corona: 0.3, sink: 0, amb: 0x8399ab, ambI: 0.46, back: 0x44586a, backI: 0.46, fogSun: 0.36, g: 0.72, gMix: 0.3, cap: 0.5,
+  sun: 0xfff1da, sunI: 13, disc: 1.25, discI: 4, corona: 0.3, sink: 0, amb: 0x8b98a1, ambI: 0.5, back: 0x4c5860, backI: 0.5, fogSun: 0.36, g: 0.72, gMix: 0.3, cap: 0.5,
   fog: 0.0095, fogH: 18, pool: 0.075, zen: 0x39444f, hor: 0x7f8a8d, cloud: 0x414b54, rim: 0xe9dfc4, skyI: 1, cover: 0.55, haze: 0.085, env: 0.66, dark: 0.17,
   fill: 0x8fa6b8, fillI: 0.085, edge: 0.55, ember: 0, exposure: 1.0, bloom: 0.055, contrast: 0.35, sat: 0.92, vig: 0.42, shadow: 0xc4d6e6, high: 0xfffaea, lift: 0, gamma: 1,
 };
 export const LOOKS: Record<MoodId, Look> = {
   dusk,
   title: { ...dusk, fog: 0.012, pool: 0.1, exposure: 1.05, vig: 0.5, bloom: 0.075, corona: 0.8 },
-  cloister: { ...dusk, fog: 0.011, pool: 0.1, exposure: 1.15, env: 0.72 },
-  nave: { ...dusk, fog: 0.016, pool: 0.08, fogSun: 0.55, exposure: 1.25, dark: 0.17, fillI: 0.07, vig: 0.5 },
+  cloister: { ...dusk, fog: 0.012, pool: 0.12, ambI: 1.25, backI: 1.2, fogSun: 0.5, dark: 0.3, fillI: 0.12, exposure: 1.4, env: 1.1 },
+  nave: { ...dusk, fog: 0.016, pool: 0.08, fogSun: 0.5, ambI: 0.72, exposure: 1.2, dark: 0.24, fillI: 0.1, vig: 0.5 },
   boss1: { ...dusk, fog: 0.0085, pool: 0.09, contrast: 0.4, edge: 0.7 },
-  boss2: { ...dusk, sun: 0xff7a45, sunI: 6.5, disc: 1.7, discI: 6, corona: 0.7, sink: 4.2, amb: 0x6b4a44, ambI: 0.34, back: 0x2a2c36, backI: 0.3, fogSun: 0.5, fog: 0.011, pool: 0.14, zen: 0x15171d, hor: 0x4b2d2a, cloud: 0x1f1b20, rim: 0xff8a55, cover: 0.68, env: 0.55, dark: 0.16, fill: 0x9aa4b4, fillI: 0.1, edge: 0.9, ember: 1, exposure: 1.12, bloom: 0.085, contrast: 0.42, sat: 1, vig: 0.55, shadow: 0xc9cfe2, high: 0xfff0e2 },
+  boss2: { ...dusk, sun: 0xffa784, sunI: 6, disc: 1.7, discI: 5, corona: 0.55, sink: 4.2, amb: 0x5d6068, ambI: 0.42, back: 0x33373f, backI: 0.42, fogSun: 0.34, fog: 0.0105, pool: 0.15, zen: 0x14171c, hor: 0x3a302f, cloud: 0x1a1a1e, rim: 0xbd8c78, cover: 0.68, env: 0.6, dark: 0.2, fill: 0x9aa8b8, fillI: 0.13, edge: 0.95, ember: 0.15, exposure: 1.18, bloom: 0.08, contrast: 0.4, sat: 0.86, vig: 0.5, shadow: 0xc6d0da, high: 0xfff2e8 },
   death: { ...dusk, sunI: 7, fog: 0.016, exposure: 0.62, sat: 0.35, vig: 0.75, contrast: 0.45 },
   victory: { ...dusk, sun: 0xfff3dc, sunI: 10, discI: 3, amb: 0xb4bfc4, ambI: 0.95, back: 0x7f8d99, backI: 0.75, fogSun: 0.42, zen: 0x6f7d89, hor: 0xb3bcbd, cloud: 0x79858d, cover: 0.4, pool: 0.09, env: 0.95, exposure: 1.08, contrast: 0.22, sat: 0.8, vig: 0.25, shadow: 0xd6e2ea, high: 0xfffdf4 },
 };
