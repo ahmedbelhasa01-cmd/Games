@@ -130,7 +130,7 @@ def processional():
     for (xs, zs) in (((3.9, 5.7, 7.5, 9.2), (9.2, 11.3)), ((-3.8, -5.6, -7.4, -9.1), (9.0, 11.2, 13.0)), ((3.7, 5.4, 7.1, 8.9), (20.4, 22.4)), ((4.0, 5.9, 7.8, 9.4), (28.4, 30.4, 32.2)), ((-3.7, -5.0), (20.0, 22.4, 24.8, 31.4)), ((-8.8, -7.2), (30.6, 32.4))):
         for a in xs:
             for b in zs:
-                if r.random() < .10: continue
+                if r.random() < .10 or abs(a) < 5.4 and 12.3 < b < 19.5: continue
                 px, pz = a + r.normal(0, .16), b + r.normal(0, .16)
                 if np.hypot(px + 6.8, pz - 28) < 1.2 or np.hypot(px - 3.4, pz - 27.2) < 1.2: continue
                 grave(W, px, pz, float(hB(px, pz)), PI + r.normal(0, .12), slab=r.random() < .22); GR.append((px, pz))
@@ -324,7 +324,7 @@ def nave():
     for (a, b) in ((16.2, 19.6), (19.9, 23.0), (27.0, 30.2), (30.5, 33.9)): bonewall(W, (b, z0 + .12), (a, z0 + .12), y - .05, y + 2.3, seed=int(a * 7)) if False else bonewall(W, (a, z0 + .12), (b, z0 + .12), y - .05, y + 2.3, seed=int(a * 7))
     for (a, b) in ((40.5, 44.8), (45.6, 50.0), (50.8, 53.8)): bonewall(W, (x0 + .12, b), (x0 + .12, a), y - .05, y + 1.9, seed=int(a * 5))
     # a congregation of the upright dead, all facing the tower
-    for (xs, zs) in (((31.0, 32.2, 33.3), (43.0, 44.9, 46.8, 51.6, 53.4, 55.2, 57.0)), ((17.0, 18.2), (43.0, 44.9, 46.8, 48.7, 50.6)), ((21.8, 28.2), (42.4,))):
+    for (xs, zs) in (((32.0, 33.2), (43.0, 44.9, 46.8, 51.6, 53.4, 55.2, 57.0)), ((17.0, 18.2), (43.0, 44.9, 46.8, 48.7, 50.6)), ((21.8, 28.2), (42.4,))):
         for a in xs:
             for b in zs:
                 if r.random() < .12 or np.hypot(a - 31.6, b - 49) < 1.5: continue
@@ -411,4 +411,8 @@ if __name__ == '__main__':
     sel = [a for a in sys.argv[1:] if a in AREAS] or list(AREAS)
     W.ground = footing
     for a in sel: t = time.time(); AREAS[a](); W.flush(); fallen(); W.flush(); print(a, 'built', f'{time.time() - t:.1f}s')
+    if len(sel) == len(AREAS):                                                         # what was placed by hand or by chance gets its collider too
+        g_ = LY.GRAVE; W.col += [('box', (g_['x'] - g_['hx'] + .12, g_['x'] + g_['hx'] + .55, 0, .9, g_['z'] - g_['hz'] + .1, g_['z'] + g_['hz'] - .1, 1, 'dirt'))] + [('box', (sx - .46, sx + .46, 0, 2.0, -8.0, -7.29, 1, 'stone')) for sx in (-3.0, 3.0)]
+        for fn, a in W.col: getattr(LY, fn)(*a, tag='prop')
+        LY.write()
     shadowfloors(); X.finish(W, sel, RAW, OUTD, H, hA, fstair, dict(graves=GR, coffins=COF))

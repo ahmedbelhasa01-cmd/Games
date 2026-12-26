@@ -80,6 +80,13 @@ def finish(W, sel, raw, out, H, hA, fstair, extra):
     print('tris per material', bymat); assert np.isfinite(P).all() and np.isfinite(N).all()
     print('core tris', sum(len(c[4]) for _, c in cores))
     ao = np.ones(len(P)) if os.environ.get('NOAO') else bake_ao(P, N, F, [(c[0], c[4]) for _, c in cores], 2.4, int(os.environ.get('SPP', 24)))
+    # corners buried inside a neighbour come out black and would bleed across the visible part of their triangle: take the mean of what is open around them
+    dark = (ao < .06) & (np.concatenate([p[3][:, 1] for p in parts]) > .85); known = ~dark
+    for _ in range(5):
+        s_ = np.zeros(len(P)); c_ = np.zeros(len(P))
+        for a, b in ((0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2)): k = known[F[:, b]]; np.add.at(s_, F[k, a], ao[F[k, b]]); np.add.at(c_, F[k, a], 1)
+        fix = dark & ~known & (c_ > 0); ao[fix] = s_[fix] / c_[fix]; known = known | fix
+    ao[~known] = .55; ao = np.clip(ao, 0, 1) ** .8
     files = {}; 
     for i, (k, p) in enumerate(zip(keys, parts)):
         name, mat = k; area = name if name in ('far', 'belfry') else name[0]; g = files.setdefault('far' if area in ('far', 'T') else 'belfry' if area == 'belfry' else area, Glb()); a = ao[off[i]:off[i + 1]]; fl = local_floor(area, p[0][:, 0], p[0][:, 1], p[0][:, 2], H, hA, fstair); C = np.stack([a, np.clip((p[0][:, 1] - fl) / 2.55, 0, 1), p[3][:, 0], p[3][:, 1]], -1); U = p[2] * (0 if mat in WUV else 1)

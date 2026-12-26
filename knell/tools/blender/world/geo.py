@@ -106,6 +106,7 @@ class World:
     # ------------------------------------------------------------ generic surfaces
     def surf(s, G, mat, area=None, uv=None, close=False, flip=False, rnd=None, face=1.0):
         """grid of points G[i,j] -> smooth surface; close joins j ends"""
+        flip = flip != close                                                           # rings run (sin, cos), which winds the other way
         G = np.asarray(G, float); ni, nj = G.shape[:2]; du = np.gradient(G, axis=0); dv = (np.roll(G, -1, 1) - np.roll(G, 1, 1)) / 2 if close else np.gradient(G, axis=1); N = nrm(np.cross(du, dv)) * (-1 if flip else 1)
         if uv is None: lu = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(G.mean(1), axis=0), axis=-1))]); g0 = np.concatenate([G, G[:, :1]], 1) if close else G; lv = np.concatenate([np.zeros((ni, 1)), np.cumsum(np.linalg.norm(np.diff(g0, axis=1), axis=-1), 1)], 1).mean(0); uv = np.stack(np.broadcast_arrays(lv[None, :], lu[:, None]), -1) / TILE.get(mat.strip('*'), 2) + s.r.random(2)
         if close: G = np.concatenate([G, G[:, :1]], 1); N = np.concatenate([N, N[:, :1]], 1); nj += 1

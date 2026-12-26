@@ -18,7 +18,7 @@ import { TestApi } from './api';
 import { BossBot } from './bots';
 const q = new URLSearchParams(location.search); const W = +(q.get('w') ?? 1280), H = +(q.get('h') ?? 720);
 const R = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); R.setSize(W, H); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(R.domElement); document.body.style.margin = '0';
-const lib = new ClipLibrary(); const [, ph, g] = await Promise.all([lib.load('./anim/'), Physics.create(), new GLTFLoader().loadAsync('./models/ranger.glb')]);
+const lib = new ClipLibrary(); const [, ph, g] = await Promise.all([lib.load('./anim/'), Physics.create(), new GLTFLoader().loadAsync('/dev/ranger.glb')]);
 const input = new Input(R.domElement); const game = new Game(ph, lib, input); greybox(game.scene, ph);
 const mk = (tint?: number) => { const m = dressModel(g.scene, lib); if (tint !== undefined) for (const x of m.meshes) { const mt = (x.material as THREE.MeshStandardMaterial).clone(); mt.color.setHex(tint); x.material = mt; } return m; };
 const p = (game.player = new Player(game, lib, { name: 'You', team: 'player', model: mk(), hp: 100, poise: 30 })); p.equip('sword', greySword()); p.equip('greatsword', greySword(1.29, 0.09, 0.42)); { const k = greySword(0.4, 0.09, 0.3); k.position.y = 0.9; const g2 = new THREE.Group(); g2.add(k); const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.95, 10), new THREE.MeshStandardMaterial({ color: 0x4a3626 })); sh.position.y = 0.05; sh.castShadow = true; g2.add(sh); p.equip('pike', g2); } p.use('sword'); p.teleport(new THREE.Vector3(0, 0, 4), Math.PI);

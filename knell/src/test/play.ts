@@ -11,6 +11,7 @@ import { stubAudio, stubPipeline, stubWardrobe } from './stubs';
 const q = new URLSearchParams(location.search); const canvas = document.querySelector('canvas')!;
 let W: Awaited<ReturnType<typeof stubWardrobe>>; const stub: Parts = { pipeline: stubPipeline, world: async (g, p, on) => { const w = await buildWorld(g, null, on); const f = w.fogGate.set; w.fogGate.set = s => { try { f(s); } catch { /* blockout has no fog mesh */ } }; void p; return w; }, wardrobe: async lib => (W = await stubWardrobe(lib)), boss: async lib => { W ??= await stubWardrobe(lib); return { create: () => W.boss(), clapper: () => W.weapon('clapper') }; }, audio: stubAudio, ui: createUi };
 const skip = (q.get('stub') ?? '').split(',').filter(Boolean); const only = skip.length && skip[0] !== '1'; let parts = stub;
+if (q.has('lite')) (await import('../actors/cloth')).Cloth.enabled = false; // bots do not look
 if (!q.has('stub') || only) { const real = (await import('../parts')).makeParts({ preserve: true, lite: q.has('lite'), dynamicResolution: false }) as any; parts = { ...real }; for (const n of skip) { if (n === 'vfx') delete (parts as any).vfx; else (parts as any)[n] = (stub as any)[n]; } }
 const k = await boot(canvas, document.body, parts);
 const dbg = new HitDebug(k.game); k.game.systems.push(dbg); const render = () => { dbg.update(); k.pipe.render(1 / 60, k.game.time); };

@@ -213,7 +213,7 @@ def _(r): return tailcut(tight(layer((bp(speed(s('slide_s', r.i + 3), -4), 200, 
 def _(r): return bell(.35, 8, .8, r.i)
 @snd('toll', 3, -13, 1, stereo=True, ceil=-1.2, dur=(5, 12))
 def _(r): return bell(.75, 9, 1, 10 + r.i)
-@snd('toll_great', 2, -10.5, 4, stereo=True, ceil=-1, dur=(6, 14))
+@snd('toll_great', 2, -10.5, 4, stereo=True, ceil=-1.8, dur=(6, 14))
 def _(r): b = bell(1, 11, 1.1, 20 + r.i); return layer((b, 0, 0), (hp(s('bd_big', r.i, mono=False), 42)[:S(4)], 0, -6), (decay(tuned(s('gong_fff', mono=False), 144.2, 146.8), 5), .01, -8), n=11)
 @snd('slam', 5, -10, 3, ceil=-1, dur=(1, 4))
 def _(r):
@@ -317,7 +317,7 @@ def _(r): return E_(me(r, ('ぐっ', 'うっ', 'かっ', 'あぐっ', 'くうっ
 def _(r): return E_(layer((me(r, ('があっ', 'ぐああっ')[r.i], 0, .9), 0, 0), (bp(speed(s('exhale'), -3), 200, 4000), .7, -5), n=2.0))
 # ------------------------------------------------------------------ far sounds of the place, scattered by the game around the listener
 @snd('amb_drip', 8, -24, -12, tol=.03)
-def _(r): j = r.k(count('drops')); x = s('drops', j); d = slices('drops', .3, .15, .004, j) or [0]; x = cut(x, d[r.k(len(d))], None)[:S(.7)]; return tailcut(tight(layer((decay(speed(x, r.u(-5, 6)), .5), 0, 0), (decay(speed(s('chime_D5'), r.u(3, 9)), .12), 0, -22), n=.8)))
+def _(r): j = r.k(count('drops')); x = s('drops', j); d = slices('drops', .3, .15, .004, j) or [0]; x = cut(x, d[r.k(len(d))], None)[:S(.7)]; return tailcut(tight(layer((decay(hp(speed(x, r.u(-5, 6)), 110), .5), 0, 0), (decay(speed(s('chime_D5'), r.u(3, 9)), .12), 0, -22), n=.8)))
 @snd('amb_creak', 5, -24, -10, tol=.3, dur=(1, 6))
 def _(r): return tailcut(tight(lp(layer((env(sway(r, np.concatenate([groan(r, r.i % 3, r.u(-15, -10), 2.6)] * 1), -2), [(0, .3), (.8, 1), (2.6, 0)]), 0, 0), (groan(r, r.k(3), -20, 3), .5, -5), (decay(speed(s('sheet_low', r.k(3)), -12), 1.2), r.u(.9, 1.6), -14), n=3.6), 2200), -30))
 @snd('amb_chain', 4, -26, -12, tol=.1)

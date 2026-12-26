@@ -36,7 +36,11 @@ def room(wet=0.0, sec=4.2):
         if b == 'low': y = peq(hp(y, 48), 190, -2, .9)
         return y
     return fx
-def master(y, air=3.5): return shelf(shelf(peq(hp(y, 45), 230, -1.5, .7), 2200, air * .7), 6000, air)
+def master(y, loop=False, air=3.5):
+    """a loop is filtered with its own end in front of it: started from silence the filters would click on the first sample of every pass"""
+    k = S(2) if loop else 0; z = np.concatenate([y[-k:], y]) if loop else y
+    return shelf(shelf(peq(hp(z, 45), 230, -1.5, .7), 2200, air * .7), 6000, air)[k:]
+def lim(y, c, loop=False): k = S(2) if loop else 0; return limit(np.concatenate([y[-k:], y]) if loop else y, c)[k:]
 # ---------------------------------------------------------------- harmony of the fight: sub bass, cello bass, three voices, drum
 LAM = [('D2', 'D3', ('A2', 'D3', 'F3'), 'D'), ('C#2', 'C#3', ('A2', 'C#3', 'E3'), 'A'), ('C2', 'C3', ('A2', 'C3', 'F3'), 'A'), ('B1', 'B2', ('B2', 'D3', 'G3'), 'D'), ('A#1', 'A#2', ('A#2', 'D3', 'F3'), 'D'), ('A1', 'A2', ('A2', 'C#3', 'E3'), 'A'), ('G1', 'G2', ('A#2', 'D3', 'G3'), 'G'), ('A1', 'A2', ('A2', 'C#3', 'G3'), 'A')]
 OST = [('D3', 'A3', 'D4', 'F4'), ('C#3', 'A3', 'E4', 'A3'), ('C3', 'A3', 'C4', 'F4'), ('B2', 'G3', 'D4', 'G4'), ('A#2', 'F3', 'A#3', 'D4'), ('A2', 'E3', 'A3', 'C#4'), ('G2', 'D3', 'A#3', 'D4'), ('A2', 'E3', 'G3', 'C#4')]
@@ -160,9 +164,9 @@ def main(a):
     def say(n, y, extra=''): print(f'{n:8s} {len(y) / SR:6.1f}s integ {integ(y):6.1f} tp {tp(y):5.1f} loud3s {loud(y, 3):5.1f} {extra}', flush=True)
     for n in a or ['title', 'explore', 'boss1', 'boss2', 'victory', 'death']:
         if n in ('title', 'explore'):
-            t = n == 'title'; y = master((title if t else explore)().done(room(1 if t else 4, 4.2 if t else 5.5))); y *= db((-20 if t else -25) - integ(y)); y = limit(y, -2); say(n, y); out(n, y, True, 128 if t else 96); e = dict(stems=[f'music/{n}.ogg'], a=P_, b=round(P_ + len(y) / SR, 5), bar=1, g=0, loop=True)
+            t = n == 'title'; y = master((title if t else explore)().done(room(1 if t else 4, 4.2 if t else 5.5)), True); y *= db((-20 if t else -25) - integ(y)); y = lim(y, -2, True); say(n, y); out(n, y, True, 128 if t else 96); e = dict(stems=[f'music/{n}.ogg'], a=P_, b=round(P_ + len(y) / SR, 5), bar=1, g=0, loop=True)
         elif n in ('boss1', 'boss2'):
-            bar, lo, hi = (boss1 if n == 'boss1' else boss2)(); A, H = master(lo.done(room())), master(hi.done(room())); g = db((-18.5 if n == 'boss1' else -17) - integ(A + H)); A, H = A * g, H * g; red = db(min(0, -1.6 - max(tp(A + H), tp(A), tp(H)))); A, H = A * red, H * red; say(n, A + H, f'base {integ(A):.1f} high {integ(H):.1f} headroom cut {todb(red):.1f}'); out(n + '_a', A, True, 128); out(n + '_b', H, True, 128); e = dict(stems=[f'music/{n}_a.ogg', f'music/{n}_b.ogg'], a=P_, b=round(P_ + len(A) / SR, 5), bar=round(bar, 5), g=0, loop=True)
+            bar, lo, hi = (boss1 if n == 'boss1' else boss2)(); A, H = master(lo.done(room()), True), master(hi.done(room()), True); g = db((-18.5 if n == 'boss1' else -17) - integ(A + H)); A, H = A * g, H * g; red = db(min(0, -1.6 - max(tp(A + H), tp(A), tp(H)))); A, H = A * red, H * red; say(n, A + H, f'base {integ(A):.1f} high {integ(H):.1f} headroom cut {todb(red):.1f}'); out(n + '_a', A, True, 128); out(n + '_b', H, True, 128); e = dict(stems=[f'music/{n}_a.ogg', f'music/{n}_b.ogg'], a=P_, b=round(P_ + len(A) / SR, 5), bar=round(bar, 5), g=0, loop=True)
             if n == 'boss2': L, sc = turn(); y = master(sc.done(room())); y *= db(-15 - loud(y, 1.5)); y = limit(fade(y[:S(L + 5)], .001, 2.5), -1.6); say('turn', y); out('turn', y, False, 128); e.update(intro='music/turn.ogg', introLen=round(L, 5))
         else: v = n == 'victory'; y = master((victory if v else death)().done(room(1))); y = fade(y[:S(38 if v else 13.5)], .001, 4); y *= db((-18 if v else -20) - integ(y)); y = limit(y, -1.8); say(n, y); out(n, y, False, 128); e = dict(stems=[f'music/{n}.ogg'], a=0, b=0, bar=1, g=0, loop=False)
         m = build.man(); m['music'][n] = e; build.save(m)

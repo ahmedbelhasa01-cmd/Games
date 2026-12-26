@@ -196,8 +196,8 @@ export class ClothSet {
     if (was >= 3) for (const c of this.list) c.wake(a.pos, a.yaw, a.scale); this.acc += dt; if (t === 1 && was === 1 && this.tick & 1) return; const d = this.acc; this.acc = 0; for (const c of this.list) c.update(d, a.pos, a.yaw, a.scale);
   }
   private want(a: Actor, was: number) {
-    if (a.state === 'sleep') return 3; const c = a.game.cam.cam, e = c.matrixWorld.elements, R = 1.7 * a.scale, dx = a.pos.x - e[12], dy = a.pos.y + 0.9 * a.scale - e[13], dz = a.pos.z - e[14], d = Math.sqrt(dx * dx + dy * dy + dz * dz); if (d > 60) return 3;
-    const z = -(dx * e[8] + dy * e[9] + dz * e[10]), ty = Math.tan((c.fov * Math.PI) / 360), tx = ty * c.aspect; if (d > R * 1.5 && (z < -R || Math.abs(dx * e[0] + dy * e[1] + dz * e[2]) > z * tx + R * Math.sqrt(1 + tx * tx) || Math.abs(dx * e[4] + dy * e[5] + dz * e[6]) > z * ty + R * Math.sqrt(1 + ty * ty))) return 3;
-    const s = (k: number) => (was >= 0 && was < k ? 0.8 : -0.4); return d > ClothSet.far + s(2) ? 2 : d > ClothSet.near + s(1) ? 1 : 0;
+    if (a.state === 'sleep') return 3; const c = a.game.cam.cam, { x, y, z: k, w } = c.quaternion, R = 1.7 * a.scale, dx = a.pos.x - c.position.x, dy = a.pos.y + 0.9 * a.scale - c.position.y, dz = a.pos.z - c.position.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz); if (d > 60) return 3;
+    const z = -(dx * 2 * (x * k + y * w) + dy * 2 * (y * k - x * w) + dz * (1 - 2 * (x * x + y * y))), sx = dx * (1 - 2 * (y * y + k * k)) + dy * 2 * (x * y + k * w) + dz * 2 * (x * k - y * w), sy = dx * 2 * (x * y - k * w) + dy * (1 - 2 * (x * x + k * k)) + dz * 2 * (y * k + x * w), ty = Math.tan((c.fov * Math.PI) / 360), tx = ty * c.aspect; if (d > R * 1.5 && (z < -R || Math.abs(sx) > z * tx + R * Math.sqrt(1 + tx * tx) || Math.abs(sy) > z * ty + R * Math.sqrt(1 + ty * ty))) return 3;
+    const s = (t: number) => (was >= 0 && was < t ? 0.8 : -0.4); return d > ClothSet.far + s(2) ? 2 : d > ClothSet.near + s(1) ? 1 : 0;
   }
 }

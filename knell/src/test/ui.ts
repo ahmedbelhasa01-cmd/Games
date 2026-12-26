@@ -24,7 +24,7 @@ let cost = 300; const ui = createUi(game, document.body, {
   levelUp: s => { calls.push('levelUp:' + s); const p = game.player; if (p.obols < cost) return false; p.obols -= cost; p.stats[s]++; cost = Math.round(cost * 1.18); if (s === 'vigor') p.hp = p.maxHp += 12; if (s === 'endurance') p.maxStamina += 8; return true; }, levelCost: () => cost,
 }, audio);
 ui.loading(0.3);
-const [, g] = await Promise.all([lib.load('/anim/'), new GLTFLoader().loadAsync('/models/ranger.glb')]); greybox(game.scene, ph);
+const [, g] = await Promise.all([lib.load('/anim/'), new GLTFLoader().loadAsync('/dev/ranger.glb')]); greybox(game.scene, ph);
 const mk = (tint?: number) => { const m = dressModel(g.scene, lib); if (tint !== undefined) for (const x of m.meshes) { const mt = (x.material as THREE.MeshStandardMaterial).clone(); mt.color.setHex(tint); x.material = mt; } return m; };
 const p = (game.player = new Player(game, lib, { name: 'You', team: 'player', model: mk(), hp: 100, poise: 30 })); p.equip('sword', greySword()); p.use('sword'); p.teleport(new THREE.Vector3(0, 0, 4), Math.PI);
 const spawn = (id: string, x: number, z: number, yaw = 0) => { const d = FOES[id]; const f = new Foe(game, lib, { name: d.name, team: 'foe', model: mk(0x8a9092), scale: d.scale, radius: d.radius, hp: d.hp, poise: d.poise, mass: d.mass }, d); if (d.weapon) f.setWeapon(greySword()); game.foes.push(f); f.spawn(new THREE.Vector3(x, 0, z), yaw); return f; };

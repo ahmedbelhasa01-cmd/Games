@@ -60,7 +60,7 @@ export const PHASE2_AT = 0.55;
 export class Ormund extends Actor {
   phase: 1 | 2 = 1; private cds = new Map<string, number>(); private rest = 1.2; private last = ''; private chainP = 0; private glowS = 0; private far = 0; private side = 1; private sideT = 0; private drops: { t: number; n: number } | null = null; bm: BossModel; home = new Vector3(); homeYaw = Math.PI; arenaCentre = new Vector3(); arenaR = 17; private deadT = 0; private staggerT = 0; onDeath?: () => void; private phaseStep = 0; private stepShake = 0;
   constructor(game: Game, lib: ClipLibrary, o: ActorOpts) {
-    super(game, lib, { ...o, hurt: ORMUND_HURT }); this.lockRange = 40; this.bm = o.model as BossModel; this.anim.setLoco({ idle: 'gs_idle', walk: 'walk_large', run: 'walk_large', sprint: 'walk_large', vWalk: 1.3, vRun: 2, vSprint: 3, upper: 'gs_idle', upperW: 0.8, idleRate: 0.6 }); this.setState('dormant');
+    super(game, lib, { ...o, hurt: ORMUND_HURT }); this.lockRange = 40; this.bm = o.model as BossModel; this.anim.setLoco({ idle: 'idle_sword', walk: 'walk_large', run: 'walk_large', sprint: 'walk_large', vWalk: 1.3, vRun: 2, vSprint: 3, upper: 'idle_sword', upperW: 0.85, idleRate: 0.6 }); this.setState('dormant');
     this.anim.grip = { pos: [0, 0, 0], rot: [0, 0, 0], off: 0.42 }; this.anim.offIKTarget = 1; this.anim.tip = 1; this.anim.tipFloor = 0.17; const base = this.anim.feet.onStep; this.anim.feet.onStep = (s, p, v) => { base?.(s, p, v); if (this.alive && v > 0.6) game.bus.emit('shake', { amount: 0.13, pos: p.clone() }); };
   }
   override get weaponId() { return 'ormund'; }

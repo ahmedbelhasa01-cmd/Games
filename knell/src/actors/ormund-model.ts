@@ -112,7 +112,7 @@ export async function loadOrmund(lib: ClipLibrary, onProgress?: (k: number) => v
     // ---- state
     const T = { qs: new Quaternion(), qh: new Quaternion(), qt: new Quaternion(), qw: new Quaternion(), dq: new Quaternion(), tm: new Quaternion(), inv: new Quaternion(), qy: new Quaternion(), wp: new Vector3(), nv: new Vector3(), na: new Vector3(), a0: new Vector3() };
     const st = { glow: 0, glowV: 0, glowT: 0, heat: 0, heatT: 0, heatRate: 1, phase: 1 as 1 | 2, toll: 0, tollT: 9, tollK: 0, flash: 0, time: 0, dirty: true };
-    let cloths: Cloth[] = [], strands: Strand[] = [], caps: Cap[] = [], capDef: { a: number; b: number; r: number }[] = []; let rig: Rig | null = null;
+    let wasAway = false, cloths: Cloth[] = [], strands: Strand[] = [], caps: Cap[] = [], capDef: { a: number; b: number; r: number }[] = []; let rig: Rig | null = null;
     const r = new Vector3(), rv = new Vector3(), yr = new Vector3(), yrv = new Vector3(), pPiv = new Vector3(), pVel = new Vector3(), acc = new Vector3(), qPrev = new Quaternion(), qBell = new Quaternion(), pBell = new Vector3(), qYoke = new Quaternion(), pYoke = new Vector3(), lastPos = new Vector3(), glowP = new Vector3(0, 1.6, 0.1);
     const restInv = R.names.map((_, i) => bones[i].getWorldQuaternion(new Quaternion()).invert()), restP = R.names.map((_, i) => bones[i].getWorldPosition(new Vector3()));
     const iS3 = bone('spine_03'), iHead = bone('head');
@@ -151,7 +151,7 @@ export async function loadOrmund(lib: ClipLibrary, onProgress?: (k: number) => v
       small(r, qBell).multiply(qt); bellB.position.copy(pBell); bellB.quaternion.copy(qBell); small(yr, qYoke).multiply(qs); carried(g, iS3, YPIV, pYoke); yokeB.position.copy(pYoke); yokeB.quaternion.copy(qYoke);
       world(glowP.set(0.01, 0.2, 0.12).applyQuaternion(qBell).add(pBell));
       // ---- cloth and chains
-      if (snap) for (const c of cloths) c.reset(); for (const c of cloths) c.update(dt, a.pos, a.yaw, S);
+      if (snap) for (const c of cloths) c.reset(); const away = a.state === 'dormant' && a.game.cam.cam.position.distanceTo(a.pos) > 42; if (away) { if (!wasAway) for (const c of cloths) c.follow(a.pos, a.yaw, S); } else for (const c of cloths) { if (wasAway) c.wake(a.pos, a.yaw, S); c.update(dt, a.pos, a.yaw, S); } wasAway = away; // nobody sees him from the lower abbey
       caps.forEach((c, i) => { c.pa.copy(c.a); c.pb.copy(c.b); world(g.pos(capDef[i].a, c.a)); world(g.pos(capDef[i].b, c.b)); if (snap) { c.pa.copy(c.a); c.pb.copy(c.b); } }); swing(dt, a, S, snap, world); st.dirty = false;
       // ---- light and fire
       st.glow = damp(st.glow, st.glowT, st.glowT > st.glow ? 9 : 4, dt); st.heat += clamp(st.heatT - st.heat, -dt * st.heatRate, dt * st.heatRate); st.flash = damp(st.flash, 0, 9, dt); if (st.flash < 0.004) st.flash = 0; const tk = st.tollK * Math.exp(-st.tollT * 2.2);

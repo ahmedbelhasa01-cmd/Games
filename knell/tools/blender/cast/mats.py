@@ -1,6 +1,6 @@
 # Procedural surface materials evaluated per texel at its real 3D position. Each returns (linear albedo, roughness, metalness, height in metres).
 from common import *
-C = {k: srgb(v) for k, v in dict(steel='#8b9196', edge='#c9cfd0', iron='#4b4f53', oxide='#2a2c30', rust='#46392f', rust2='#262220', salt='#c4c3b8', verd='#6f9083', verd2='#3f5a52', bronze='#6a5c47', leather='#1c1917', leather2='#39322c', tar='#0d0c0c', linen='#9b9686', linen2='#5d594d', wool='#24262a', wool2='#3b3f45', black='#101114', wood='#2b2520', wood2='#6b665d', bone='#b7b09c', bone2='#6f695a', skin='#85887d', skin2='#4a514c', kelp='#23291f', kelp2='#46503a', mud='#3a3732', barn='#a9a89b', pewter='#85888a').items()}
+C = {k: srgb(v) for k, v in dict(steel='#8b9196', edge='#c9cfd0', iron='#4b4f53', oxide='#2a2c30', rust='#46392f', rust2='#262220', salt='#c4c3b8', verd='#6f9083', verd2='#3f5a52', bronze='#6a5c47', leather='#1c1917', leather2='#39322c', tar='#0d0c0c', linen='#9b9686', linen2='#5d594d', wool='#24262a', wool2='#3b3f45', black='#101114', wood='#2b2520', wood2='#6b665d', bone='#b7b09c', bone2='#6f695a', skin='#85887d', skin2='#4a514c', kelp='#23291f', kelp2='#46503a', mud='#363633', barn='#a9a89b', pewter='#85888a').items()}
 def salt(p, up, ao, amount=0.5, seed=0):
     """dried brine: powder that collects in recesses and on ledges, with crisp tide-mark fronts"""
     n = fbm(p, 22, 6, seed + 7, 0.64) * 0.5 + 0.5; f = fbm(p, 640, 2, seed + 9) * 0.5 + 0.5; run = fbm(p * [1, 1, 0.25], 120, 3, seed + 10) * 0.5 + 0.5

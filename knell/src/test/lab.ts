@@ -8,7 +8,7 @@ const lib = new ClipLibrary(); await lib.load('./anim/');
 const R = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); R.setPixelRatio(1); document.body.append(R.domElement);
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x8a9098); scene.add(new THREE.HemisphereLight(0xffffff, 0x555566, 2.2)); const sun = new THREE.DirectionalLight(0xffffff, 2.5); sun.position.set(3, 6, 4); scene.add(sun);
 const grid = new THREE.GridHelper(12, 24, 0x333333, 0x666a70); scene.add(grid);
-const gltf = await new GLTFLoader().loadAsync('./models/' + (new URLSearchParams(location.search).get('m') ?? 'ranger') + '.glb');
+const gltf = await new GLTFLoader().loadAsync('/dev/ranger.glb');
 const root = new THREE.Group(); scene.add(root); root.add(gltf.scene);
 const bones: THREE.Bone[] = []; gltf.scene.traverse(o => { if ((o as any).isBone) { const i = lib.index.get(o.name); if (i !== undefined) bones[i] = o as THREE.Bone; } if ((o as any).isSkinnedMesh) o.frustumCulled = false; });
 function sword(len: number, w: number, hl: number) {

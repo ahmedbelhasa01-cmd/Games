@@ -1,3 +1,35 @@
+// The picture: one low sun, haze that carries its light, and a grade. Order of a frame:
+//   shadows (near map every frame, far map only when masonry changed) > haze cells > scene (HDR, depth) > half-size occlusion > haze + sky > temporal
+//   anti-aliasing > effects layer > bloom > tone, grade, screen effects.
+//
+// COST at 'high', 1920x1080, counted from the shaders. It is an estimate: no graphics card was available, so it has never been timed on one.
+//   scene      up to ~32 fetches per lit pixel: 8 blocker + 12 filter taps near, 0-8 far, 1 sky visibility, 2 reflection, 3-4 material maps
+//   haze       160x90x64 cells x ~14 fetches (5 sun taps in 2 maps, 3 noise/floor, 1 visibility), about 6 per screen pixel; then 1 pass to add them up
+//   occlusion  quarter of the pixels: 16 depth taps + 16 blur taps, about 8 per screen pixel
+//   haze + sky 13, temporal 22, bloom about 5, final 6
+//   Together roughly 95 fetches per pixel, about 200 million a frame. A mid-range card of 2019 (RTX 2060) filters well over 100 billion a second at best, so even at
+//   a fraction of that this leaves most of a 16.7 ms frame. No pass takes more than 22 taps at full size. 'low' drops occlusion and temporal filtering and renders at 0.75.
+//
+// USING IT
+//   Standard and Physical materials need nothing: skinned, instanced and onBeforeCompile ones included, as long as the light chunks stay in the shader. castShadow /
+//   receiveShadow as usual. Anything whose root holds a SkinnedMesh counts as a character: it gets the fill, the rims, and motion vectors.
+//   userData.dynamic = true on whatever moves but has no skeleton (gate, door): it then stays out of the cached far shadow map from the start. Masonry that is seen
+//   to move is moved over by itself. After changing walls for good call bake().
+//   pipe.focus = player.pos: the near shadow map follows it, the player's rim is the strongest, and masonry between lens and player melts away (never in cutscenes).
+//   pipe.light({ pos, color, intensity, radius, flicker?, haze? }): pooled, the 6 most relevant burn at once; haze = how much the air catches.
+//   pipe.setFogAreas([...]) replaces the pools of ground fog, see fog.ts.
+//
+// CUSTOM MATERIALS AND PARTICLES
+//   Put the object on FX_LAYER only (object.layers.set(FX_LAYER)). It is drawn after haze and anti-aliasing with depth test against the scene, sorted by renderOrder, and
+//   must haze itself. Output linear HDR colour, premultiplied (blending One, OneMinusSrcAlpha), depthWrite false:
+//     new ShaderMaterial({ uniforms: { ...pipe.uniforms, mine: { value: 1 } }, ... })
+//     fragment:  #include <knell_pars>
+//                float z = - vView.z;                                  // view depth in metres, from your vertex shader
+//                a *= kSoft( z, 0.4 );                                 // fades where it meets solid ground (soft particles; pipe.depthTexture is the same depth)
+//                vec4 f = kFog( normalize( vWorld - cameraPosition ), kScreen(), z );
+//                gl_FragColor = vec4( ( colour * f.a + f.rgb ) * a, a ); // additive glow: vec4( glow * f.a, 0.0 )
+//   In a vertex shader include <knell_common> instead, or import COMMON and FOG from chunks.ts; vfx/pools.ts shows how to read sun and lamp light from the haze cells.
+//   A custom material in the normal scene pass is hazed by the pipeline and needs nothing, but must be opaque: transparency over open sky is lost there.
 import { Box3, Color, DepthTexture, DoubleSide, LinearSRGBColorSpace, Matrix4, Mesh, NearestFilter, NoToneMapping, PCFShadowMap, PerspectiveCamera, PointLight, SkinnedMesh, UnsignedIntType, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget, type Camera, type Material, type Object3D, type Scene } from 'three';
 import type { Quality } from '../core/settings';
 import type { LightHandle, MoodId, PipelineApi } from '../game/contracts';
@@ -157,7 +189,7 @@ export class RenderPipeline implements PipelineApi {
     R.setRenderTarget(null); R.setRenderTarget(t); const lm = rc.layers.mask; rc.layers.set(FX_LAYER); rc.projectionMatrix.copy(cam.projectionMatrix); rc.projectionMatrixInverse.copy(cam.projectionMatrixInverse); R.render(this.scene, rc); rc.layers.mask = lm; return t;
   }
   private begin(dt: number, time: number) {
-    this.R.info.reset(); this.time = time; this.frame++; if (this.t < 1) { this.t = Math.min(1, this.t + (this.dur > 0 ? dt / this.dur : 1)); blend(this.a, this.b, smooth(this.t), this.look); } this.eye += (this.b.exposure[0] - this.eye) * (1 - Math.exp(-dt * 2.6)); { const p = this.focus ?? this.camPos, a = DEEP.find(d => p.x > d.x0 && p.x < d.x1 && p.z > d.z0 && p.z < d.z1), q = 1 - Math.exp(-(dt || 9) * 2.6); this.shade[0] += ((a?.dark ?? 0) - this.shade[0]) * q; this.shade[1] += ((a?.veil ?? 0) - this.shade[1]) * q; } /* eyes adapt within about a second, however slowly the weather turns */ this.scene.updateMatrixWorld(); this.adopt(); if (!this.vis.baked && this.still.length > 3 && this.frame > 1) this.bake(); this.uniformsFor(); this.lampsFor(dt); this.paint();
+    this.R.info.reset(); this.time = time; this.frame++; if (this.t < 1) { this.t = Math.min(1, this.t + (this.dur > 0 ? dt / this.dur : 1)); blend(this.a, this.b, smooth(this.t), this.look); } { const p = this.focus ?? this.camPos, a = DEEP.find(d => p.x > d.x0 && p.x < d.x1 && p.z > d.z0 && p.z < d.z1), q = 1 - Math.exp(-(dt || 9) * 2.6); this.eye += (this.b.exposure[0] * (a?.eye ?? 1) - this.eye) * (1 - Math.exp(-dt * 2.6)); this.shade[0] += ((a?.dark ?? 0) - this.shade[0]) * q; this.shade[1] += ((a?.veil ?? 0) - this.shade[1]) * q; } /* eyes adapt within about a second, however slowly the weather turns */ this.scene.updateMatrixWorld(); this.adopt(); if (!this.vis.baked && this.still.length > 3 && this.frame > 1) this.bake(); this.uniformsFor(); this.lampsFor(dt); this.paint();
   }
   render(dt: number, time: number) { this.camPos.setFromMatrixPosition(this.cam.matrixWorld); this.begin(dt, time); if (this.dynamicResolution && dt > 0) this.pace(); this.draw(this.cam, this.view, this.q.taa && this.opts.temporal !== false); }
   /** same picture through another camera, at the renderer's current size, with nothing carried over between frames */

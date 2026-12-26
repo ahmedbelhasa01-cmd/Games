@@ -16,7 +16,7 @@ import type { MoodId } from '../game/contracts';
 import type { Quality } from '../core/settings';
 const q = new URLSearchParams(location.search); const W = +(q.get('w') ?? 1280), H = +(q.get('h') ?? 720);
 const canvas = document.createElement('canvas'); document.body.append(canvas); canvas.width = W; canvas.height = H;
-const base = '/'; const lib = new ClipLibrary(); const [, ph, g] = await Promise.all([lib.load(base + 'anim/'), Physics.create(), new GLTFLoader().loadAsync(base + 'models/ranger.glb')]);
+const base = '/'; const lib = new ClipLibrary(); const [, ph, g] = await Promise.all([lib.load(base + 'anim/'), Physics.create(), new GLTFLoader().loadAsync(base + 'dev/ranger.glb')]);
 const input = new Input(canvas); const game = new Game(ph, lib, input); game.input.script = {};
 const mk = (tint?: number) => { const m = dressModel(g.scene, lib); if (tint !== undefined) for (const x of m.meshes) { const mt = (x.material as THREE.MeshStandardMaterial).clone(); mt.color.setHex(tint); x.material = mt; } return m; };
 const p = (game.player = new Player(game, lib, { name: 'You', team: 'player', model: mk(), hp: 100, poise: 30 })); p.equip('sword', greySword()); p.use('sword');

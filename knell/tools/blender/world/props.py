@@ -12,6 +12,7 @@ def bell(W, pos, r, R=None, m=20, mat='bronze', area=None, crack=False, crown=Tr
     for (a, b) in BELLP: p.append((a * r, b * r))
     if m > 14: q = []; [q.extend([(a, b)] if not (.55 * r < b < .62 * r or .98 * r < b < 1.05 * r) else [(a - .004 * r, b - .035 * r), (a + .022 * r, b - .02 * r), (a + .022 * r, b + .02 * r), (a - .004 * r, b + .035 * r)]) for a, b in p]; p = q
     W.lathe(pos, p, m, mat, area, R, rd, rnd, face=fo); W.lathe(pos, [(a * r, b * r) for a, b in BELLI], m, mat, area, R, rd, rnd, face=fi)
+    if r >= .29 and not hang: c = np.array(pos, float) + np.asarray(R) @ np.array([0, .62 * r, 0]); lo = pos[1] - (r * .8 if abs(np.asarray(R)[1, 1]) < .7 else 0); W.col.append(('cyl', (c[0], lo, lo + max(.9, 1.55 * r), c[2], .86 * r, 5 if r >= .95 else 1, 'metal')))      # body only, big ones also stop the camera
     if crown and m > 10:
         for a in (0, math.pi / 2):
             t = np.linspace(0, math.pi, 7); P = np.stack([np.cos(t) * .20 * r * math.cos(a), 1.36 * r + np.sin(t) * .26 * r, np.cos(t) * .20 * r * math.sin(a)], -1) @ np.asarray(R).T + pos; tube(W, P, .045 * r, 5, mat, area, rnd, fo)
@@ -42,6 +43,7 @@ def coffin(W, pos, yaw, lean=0.0, roll=0.0, lid=True, h=1.95, open_=False, area=
     R = rotY(yaw) @ rotX(-lean) @ rotZ(roll); w = W.r.uniform(.92, 1.06); prof = [(-.17 * w, 0), (-.30 * w, h * .70), (-.17 * w, h), (.17 * w, h), (.30 * w, h * .70), (.17 * w, 0)]; dp = .19; tr = lambda v: np.asarray(v, float) @ R.T + np.asarray(pos, float); q = [(tr((x, y, -dp)), tr((x, y, dp))) for x, y in prof]
     for i in range(6):
         a, b = np.array(prof[i]), np.array(prof[(i + 1) % 6]); mid = (a + b) / 2; n = np.array([-(b - a)[1], (b - a)[0]]); n = n / np.linalg.norm(n); n = n if np.dot(n, mid - [0, h * .5]) > 0 else -n; plank(W, tr((*a, 0)), tr((*b, 0)), dp * 2, .022, R @ np.array([n[0], n[1], 0]), area=area)
+    q0 = tr((0, h / 2, 0)); W.col.append(('obox', (tuple(q0), (.27, h / 2, .20), yaw, 1, 'wood')))
     face = lambda z, ex, gap: [plank(W, tr((x, y0 - ex, z)), tr((x, y1 + ex, z)), ww - gap, .024, R @ np.array([0, 0, 1.]), area=area) for (x, y0, y1, ww) in ((-.215 * w, h * .16, h * .93, .125 * w), (-.073 * w, 0, h, .158 * w), (.080 * w, 0, h, .148 * w), (.217 * w, h * .16, h * .93, .120 * w))]
     face(-dp, 0, .003)
     if lid: face(dp + .012, .008, .004); [plank(W, tr((-.27 * w * k, y, dp + .034)), tr((.27 * w * k, y, dp + .034)), .07, .016, R @ np.array([0, 0, 1.]), 'iron', area) for y, k in ((h * .30, .78), (h * .72, 1.0))]
@@ -62,6 +64,7 @@ _hs = {}
 def grave(W, x, z, y, yaw, kind=None, lean=None, bells=True, area=None, slab=False):
     """headstone sunk in the silt with its own small hand-bell in front"""
     r = W.r; k = r.integers(0, 12) if kind is None else kind; _hs[k] = _hs.get(k) or S.headstone(k); l = lean if lean is not None else (r.normal(0, .13), r.normal(0, .10)); s = r.uniform(.86, 1.14); W.mesh(_hs[k], (x, y - .06 - .10 * r.random(), z), rotY(yaw) @ rotX(l[0]) @ rotZ(l[1]), (s * r.uniform(.94, 1.06), s, s), area=area); f = np.array([math.sin(yaw), math.cos(yaw)])
+    W.col.append(('obox', ((x, y + .42, z), (.28, .46, .11), yaw, 1, 'stone')))
     if slab: c = np.array([x, z]) + f * 1.05; W.box((c[0], y + .05, c[1]), (.36, .09, .86), (1, 1, 0, 1, 1, 1), .02, rotY(yaw + r.normal(0, .05)) @ rotZ(r.normal(0, .03)), 'ashlar', .008, area, .3)
     if bells: o = r.uniform(-.2, .2); c = np.array([x, z]) + f * r.uniform(.26, .42) + np.array([f[1], -f[0]]) * o; handbell(W, (c[0], y + .015 + (.14 if slab else 0), c[1]), r.uniform(.065, .085), tip=r.random() < .4, area=area)
 def handbell(W, pos, r, tip=False, area=None):      # two hundred of them: kept very light

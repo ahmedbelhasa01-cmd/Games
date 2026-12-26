@@ -167,7 +167,7 @@ anchors = dict(wake=(0, 0, -4.5, 0), vigil=(VIG[0], 0, VIG[1], PI), vigilRest=(0
     e1=(11.6, 0, 63.73, 1.04), e2=(7.2, 0, 61.13, 1.04))
 areas = [dict(id='vigil', name='The Vigil Chapel', b=[-6, 6, -3, 14, -10, 7]), dict(id='processional', name='The Processional', b=[-12, 12, -5, 12, 7, 35]), dict(id='cloister', name='The Drowned Cloister', b=[12, 36, -9, -0.5, 17, 39]),
     dict(id='nave', name='The Ossuary Nave', b=[14.6, 36, -9, 12, 39, 68]), dict(id='gallery', name="The Mourners' Gallery", b=[4.6, 14.6, -3, 12, 52, 70]), dict(id='belfry', name='The Belfry', b=[-24, 24, 3, 40, 88.5, 140]), dict(id='stair', name='The Long Stair', b=[-6, 5.2, -5, 20, 35, 88.5])]
-if __name__ == '__main__':
+def write():
     js = dict(anchors={k: [round(float(x), 4) for x in v] for k, v in anchors.items()}, areas=areas, killY=KILL_Y, arena=[0, 6, 109, 19], colliders=cols, puddles=PUD)
-    extra = OUT.replace('world.json', 'dressing.json')
     json.dump(js, open(OUT, 'w'), separators=(',', ':')); print('colliders', len(cols), 'bytes', os.path.getsize(OUT))
+if __name__ == '__main__': write()
