@@ -4,7 +4,7 @@ import gear, cassock
 def R4(x0, y0, x1, y1): return (x0 / 4096, y0 / 4096, x1 / 4096, y1 / 4096)
 BUV = dict(rope=R4(8, 8, 1032, 392), wrap=R4(1048, 8, 2584, 392), band=R4(2600, 8, 4088, 392)); SKIN_V0 = 408 / 4096
 def R2(x0, y0, x1, y1): return (x0 / 2048, y0 / 2048, x1 / 2048, y1 / 2048)
-CUV = dict(skirt=R2(4, 4, 2044, 1000), under=R2(4, 1010, 1020, 1430), scap=R2(1030, 1010, 1440, 2040), shroud=R2(1450, 1010, 2040, 1640), bodice=R2(4, 1440, 1020, 2040), tail=R2(1450, 1650, 2040, 1700))
+CUV = dict(skirt=R2(4, 4, 2044, 1000), under=R2(4, 1010, 1020, 1430), scap=R2(1030, 1010, 1440, 2040), shroud=R2(1450, 1010, 2040, 1640), bodice=R2(4, 1440, 1020, 1735), mantle_l=R2(4, 1745, 1020, 2040), mantle_r=R2(1450, 1650, 2040, 2040))
 f = fields(); UP, HD, LG = f['upper'], f['hand'], f['leg']
 def fld(p): return np.where(p[..., 0] > .84, HD.sample(p), UP.sample(p))
 def ray_r(fd, c, d, r0=.012, r1=.14, n=64):
@@ -65,6 +65,9 @@ def leg_wraps(side):
     return [p]
 def skirt_grid(P, nu, nv, name): # resample a fine sheet
     v, u = np.linspace(0, P.shape[0] - 1, nv), np.linspace(0, P.shape[1] - 1, nu); return P[np.round(v).astype(int)][:, np.round(u).astype(int)]
+def flare(P):
+    """salt-stiff cloth stands away from the legs in the lower third"""
+    s = 1 - sstep(.10, .70, P[..., 1]); c = np.array([0, 0, -.045]); Q = P.copy(); k = 1 + .30 * s; Q[..., 0] = P[..., 0] * k; Q[..., 2] = c[2] + (P[..., 2] - c[2]) * k; return Q
 LAT = {'skirt': (16, 8), 'scap': (3, 10), 'shroud': (5, 7)}
 def blur_grid(P, k):
     from scipy.ndimage import gaussian_filter; return np.stack([gaussian_filter(P[..., i], k, mode='nearest') for i in range(3)], -1)
@@ -87,11 +90,40 @@ def cloth_spec(name, L):
     k = np.argsort(-M, axis=1)[:, :4]; w = np.take_along_axis(M, k, 1); w = w / w.sum(1, keepdims=True); 
     if k.shape[1] < 4: k = np.pad(k, ((0, 0), (0, 4 - k.shape[1]))); w = np.pad(w, ((0, 0), (0, 4 - w.shape[1])))
     return dict(id=name, cols=c, rows=r, pos=np.round(pts, 4).ravel().tolist(), bones=names, skin=k.ravel().tolist(), weight=np.round(w, 3).ravel().tolist(), reach=np.round(reach, 3).tolist(), drive=np.round(drive, 2).tolist())
+def UPs(p): return UP.sample(np.stack([np.abs(p[..., 0]), p[..., 1], p[..., 2]], -1))
+def shell(R_, k=(2, 3), sig=(1.1, 1.2), mode='wrap'):
+    """bridge the hollows of a radius map the way stiff cloth does"""
+    from scipy.ndimage import gaussian_filter1d, grey_dilation; r = grey_dilation(R_, k); r = gaussian_filter1d(gaussian_filter1d(r, sig[0], axis=0, mode='nearest'), sig[1], axis=1, mode=mode); return np.maximum(r, R_ + .004)
+def bodice(nu=56, nv=16):
+    """what is left of the cassock above the belt: a salt-stiff shell over the ribs (alpha tears it open)"""
+    th = np.linspace(-np.pi, np.pi, nu); s2 = np.abs(np.sin(th)); top = np.where(np.abs(th) < np.pi / 2, 1.462 - .125 * sstep(.30, .92, s2), 1.500 - .165 * sstep(.35, .92, s2)); d = np.stack([np.sin(th), th * 0, np.cos(th)], 1); R_, C_ = [], []
+    for v in np.linspace(0, 1, nv): c = np.stack([th * 0, 1.066 + (top - 1.066) * v, np.full(nu, -.045)], 1); R_.append(ray_r(UPs, c, d, .05, .235, 64)); C_.append(c)
+    R_ = np.array(R_); r = shell(R_); r[:, -1] = r[:, 0]; P = np.array(C_) + d[None] * (r + .007)[..., None]; p = sheet(P[::-1], CUV['bodice']); g = np.arange(nv * nu).reshape(nv, nu); g[:, -1] = g[:, 0]; p.grp = g.ravel()
+    if (area_n(p) * (p.V - [0, 1.2, -.045])).sum() < 0: p.T = p.T[:, ::-1]
+    bind(p); p.kind = 'bodice'; return p
+def mantle(side, nx=15, nf=26):
+    """a tarred shoulder cape, cut from sailcloth, stiff enough to stand off the arm"""
+    x = np.linspace(.040, .440 if side > 0 else .415, nx); a = sstep(.10, .25, x); L_ = limb(np.maximum(x, SHX[0])); cy, cz = mix(1.405, L_[:, 1], a), mix(-.055, L_[:, 2], a); f0, f1 = mix(1.92, 2.15, a), mix(-1.95, -2.30, a); R_, C_, D_ = [], [], []; rs = side * 3.3
+    for v in np.linspace(0, 1, nf): ph = f0 + (f1 - f0) * v; R_.append(ray_r(UPs, np.stack([x, cy, cz], 1), np.stack([x * 0, np.cos(ph), np.sin(ph)], 1), .02, .27, 80)); C_.append(np.stack([x, cy, cz], 1)); D_.append(np.stack([.10 * a, np.cos(ph), np.sin(ph)], 1))
+    R_, C_, D_ = map(np.array, (R_, C_, D_)); r = shell(R_, (3, 3), (1.5, 1.4), 'nearest'); v = np.linspace(0, 1, nf)[:, None]; e, h = (x - x[0]) / (x[-1] - x[0]), np.abs(v * 2 - 1); fold = np.sin(v * 31 + rs + 2.2 * np.sin(x * 9 + rs)) * .5 + np.sin(v * 17 + rs * 2 + x * 14) * .5
+    r = r + .017 + .040 * e ** 2.2 + .016 * h ** 3 + fold * (.003 + .013 * e ** 1.5); P = C_ + D_ * r[..., None]; P[..., 1] -= .012 * e ** 3 * (1 - h); q = sheet(np.transpose(P, (1, 0, 2)), CUV['mantle_l' if side > 0 else 'mantle_r'])
+    if (area_n(q) * (q.V - np.transpose(C_, (1, 0, 2)).reshape(-1, 3))).sum() < 0: q.T = q.T[:, ::-1]
+    bind(q)
+    if side < 0: q.xf(R=np.diag([-1.0, 1, 1])); q.w = [(swap(b), w) for b, w in q.w]
+    q.kind = 'mantle'; return q
+def bandolier():
+    """the bell-rope he never put down, coiled from the left shoulder to the right hip"""
+    ps = []; P0 = np.array([(.160, 1.52, -.060), (.140, 1.480, .070), (.075, 1.385, .125), (-.020, 1.275, .130), (-.095, 1.180, .085), (-.135, 1.120, .0), (-.115, 1.135, -.105), (-.030, 1.240, -.180), (.070, 1.375, -.205), (.140, 1.485, -.165), (.160, 1.52, -.060)])
+    for k, (o, r, lift) in enumerate(((-.034, .0175, 0), (0, .0190, 0), (.036, .0170, 0), (.012, .0165, .026))):
+        P = P0.copy(); P[:, 0] += o * .78; P[:, 1] += o * .62 + .006 * np.sin(np.arange(11) * 2.1 + k); P[-1] = P[0]; C = on_trunk(P, .013 + r * .85 + lift, 60, 8); C[0] = C[-1] = (C[0] + C[-1]) / 2
+        for _ in range(3): C[1:-1] = (C[:-2] + 2 * C[1:-1] + C[2:]) / 4
+        ps.append(rope_on(C, r, 7, caps=False))
+    return ps
 def cloths():
     """returns parts, lattice specs"""
     ps, sp = [], []
-    P = cassock.simulate('skirt'); nu, nv = 72, 30; L = lattice('skirt', P); sp.append(cloth_spec('skirt', L)); s = sheet(skirt_grid(P, nu, nv, 'skirt'), CUV['skirt']); s.w = lat_w('skirt', nu, nv); s.kind = 'skirt'; ps.append(s)
+    P = flare(cassock.simulate('skirt')); nu, nv = 72, 30; L = lattice('skirt', P); sp.append(cloth_spec('skirt', L)); s = sheet(skirt_grid(P, nu, nv, 'skirt'), CUV['skirt']); s.w = lat_w('skirt', nu, nv); s.kind = 'skirt'; ps.append(s)
     # a paler under-robe just inside, following the same lattice
     nu, nv = 48, 16; N = np.cross(np.gradient(P, axis=1), np.gradient(P, axis=0)); N /= np.linalg.norm(N, axis=-1, keepdims=True) + 1e-9; cen = P.mean((0, 1)) * [1, 0, 1]; N *= np.sign((N * (P * [1, 0, 1] - cen)).sum(-1, keepdims=True).mean()); v0 = .45; Q = blur_grid(P, (3, 5)) - N * .014; iv = np.linspace(v0, 1, nv); G = Q[np.round(iv * (P.shape[0] - 1)).astype(int)][:, np.round(np.linspace(0, P.shape[1] - 1, nu)).astype(int)].copy(); ext = np.linspace(0, 1, nv)[:, None, None] ** 3 * np.array([0, -.035, 0]); G = G + ext; G[..., 1] = np.maximum(G[..., 1], .006); s = sheet(G, CUV['under']); s.w = lat_w('skirt', nu, nv, vs=np.repeat(iv, nu)); s.kind = 'under'; ps.append(s)
     for name, nu, nv in (('scap', 10, 44), ('shroud', 26, 34)): P = cassock.simulate(name); L = lattice(name, P); sp.append(cloth_spec(name, L)); s = sheet(skirt_grid(P, nu, nv, name), CUV[name]); s.w = lat_w(name, nu, nv); s.kind = name; ps.append(s)
-    return ps, sp
+    ps += [bodice(), mantle(1), mantle(-1)]; return ps, sp

@@ -16,7 +16,11 @@ const restart = (e: HTMLElement, c: string) => { e.classList.remove(c); void e.o
 /** a faint noise tile laid over the long dark gradients: 8 bits per channel are not enough for them, and bands look cheap */
 const grain = () => { const c = document.createElement('canvas'); c.width = c.height = 160; const x = c.getContext('2d')!, d = x.createImageData(160, 160); for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() < 0.5 ? 0 : 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = Math.random() * 9; } x.putImageData(d, 0, 0); return `url(${c.toDataURL()})`; };
 
-export function createUi(game: Game, host: HTMLElement, actions: MenuActions, audio?: AudioApi | null): UiApi {
+export interface Ui extends UiApi {
+  /** area name, banner, toast, hint and prompt vanish in the same frame; hud(false) does this too */ clearStage: () => void;
+  /** Runs menus, timers and every CSS transition on the caller's clock. The first call stops the interface's own frame loop for good, so only tests use it. Call once per step, after game.update, also while the game is paused. */ tick: (dt: number) => void;
+}
+export function createUi(game: Game, host: HTMLElement, actions: MenuActions, audio?: AudioApi | null): Ui {
   const root = h('<div class="kn" lang="en"></div>'); root.innerHTML = DEFS; host.append(root); root.style.setProperty('--grain', grain()); const input = game.input;
   for (const [f, t] of [['500 20px "Cormorant Garamond"', 'K'], ['600 20px "Cormorant Garamond"', 'K'], ['500 20px "EB Garamond"', 'K'], ['italic 500 20px "EB Garamond"', 'K'], ['500 20px "Shippori Mincho"', '鐘']]) void document.fonts.load(f, t);
   const hud = new Hud(game, root); let device: Device = 'kb', titleUp = false, loading = false;
@@ -26,9 +30,11 @@ export function createUi(game: Game, host: HTMLElement, actions: MenuActions, au
   function $(s: string, e: Element = stage) { return e.querySelector(s) as HTMLElement; }
   const subs = $('.kn-subs'), area = $('.kn-area'), toast = $('.kn-toast'), prompt = $('.kn-prompt'), hintEl = $('.kn-hint'), banner = $('.kn-banner'), skip = $('.kn-skip'), grab = $('.kn-grab'), low = $('.kn-low');
   const timers = new Map<HTMLElement, number>(); const show = (e: HTMLElement, sec: number) => { restart(e, 'on'); timers.set(e, sec); }; const hide = (e: HTMLElement) => { e.classList.remove('on'); timers.delete(e); };
-  let lesson: string | null = null, custom: string | null = null, areaName = '', promptText = '', skipK = -1;
+  let held: { area?: string; toast?: { title: string; sub?: string } } = {}; let lesson: string | null = null, custom: string | null = null, areaName = '', promptText = '', skipK = -1;
   const putHint = () => { const t = custom ?? lesson; if (t !== null) hintEl.innerHTML = withGlyphs(t, device); flag(hintEl, 'on', t !== null); };
   const tutor = new Tutor(game, html => { lesson = html; putHint(); }, a => { hintEl.querySelector(`[data-a="${a}"]`)?.classList.add('did'); if (lesson) lesson = lesson.replace(`data-a="${a}" class=""`, `data-a="${a}" class="did"`); });
+
+  const clearStage = () => { const all = [area, toast, banner, hintEl, prompt]; for (const e of all) e.style.transition = 'none'; hide(area); hide(toast); hide(banner); custom = null; tutor.drop(); setPrompt(''); void stage.offsetWidth; for (const e of all) e.style.transition = ''; };
 
   settings.on(s => { input.sensitivity = s.sensitivity; input.invertY = s.invertY; game.cam.shakeScale = s.shake; if (!s.subtitles) hide(subs); });
 
@@ -90,22 +96,29 @@ export function createUi(game: Game, host: HTMLElement, actions: MenuActions, au
   const setDevice = () => { device = input.device; root.dataset.dev = device; for (const p of [options, controls, credits, title, pause, leave, rest]) foot(p); if (promptText) $('.g', prompt).innerHTML = glyph('interact', device); putHint(); $('span', skip).innerHTML = withGlyphs('<em>Hold</em>{skip}<em>to skip</em>', device); }; setDevice();
 
   let grabT = 0; const setPrompt = (t: string) => { if (t === promptText) return; promptText = t; if (t) { $('b', prompt).textContent = t; $('.g', prompt).innerHTML = glyph('interact', device); } flag(prompt, 'on', !!t); };
-  let prev = performance.now(); const frame = (now: number) => {
-    const dt = Math.min(0.1, (now - prev) / 1000); prev = now; if (input.device !== device) setDevice(); menus.tick(dt); const held = menus.stack[0]?.id === 'pause';
-    if (!held) for (const [e, t] of timers) { if (t - dt <= 0) hide(e); else timers.set(e, t - dt); }
+  const advance = (dt: number) => {
+    if (input.device !== device) setDevice(); menus.tick(dt); const still = menus.stack[0]?.id === 'pause';
+    if (!still) for (const [e, t] of timers) { if (t - dt <= 0) hide(e); else timers.set(e, t - dt); }
     const loose = hud.shown && !menus.open && !input.locked && !input.script && device === 'kb' && !game.paused; grabT = loose ? grabT + dt : 0; flag(grab, 'on', grabT > 0.8);
-    flag(low, 'raise', subs.classList.contains('on')); flag(root, 'still', banner.classList.contains('on') && (banner.classList.contains('death') || banner.classList.contains('victory'))); requestAnimationFrame(frame);
-  }; requestAnimationFrame(frame);
+    flag(low, 'raise', subs.classList.contains('on')); flag(root, 'still', banner.classList.contains('on') && (banner.classList.contains('death') || banner.classList.contains('victory')));
+  };
+  let driven = -1, prev = performance.now(); const frame = (now: number) => { if (driven >= 0) return; advance(Math.min(0.1, (now - prev) / 1000)); prev = now; requestAnimationFrame(frame); }; requestAnimationFrame(frame);
+  // on a borrowed clock the browser's own animations are paused and moved by hand, so a screenshot shows exactly the simulated moment
+  const clocks = new WeakMap<Animation, number>();
+  const tick = (dt: number) => { if (driven < 0) { driven = 0; menus.now = () => driven * 1000; } driven += dt; advance(dt);
+    for (const a of root.getAnimations({ subtree: true })) { if (a.playState === 'finished') continue; const had = clocks.get(a), t = had === undefined ? 0 : had + dt * 1000, end = Number(a.effect?.getComputedTiming().endTime ?? 0); clocks.set(a, t); if (t >= end) a.finish(); else { if (a.playState !== 'paused') a.pause(); a.currentTime = t; } } };
 
-  const api: UiApi = {
+  const api: Ui = {
+    clearStage, tick,
     get menuOpen() { return menus.open; },
-    title: v => { if (v === titleUp) return; titleUp = v; flag(root, 'titled', v); if (v) { hide(banner); hide(area); hide(toast); hide(subs); tutor.reset(); menus.base(title); } else if (menus.stack[0]?.id === 'title') menus.base(null); },
+    title: v => { if (v === titleUp) return; titleUp = v; flag(root, 'titled', v); if (v) { held = {}; clearStage(); hide(subs); tutor.reset(); menus.base(title); } else if (menus.stack[0]?.id === 'title') menus.base(null); },
     pause: v => { const is = menus.stack[0]?.id === 'pause'; if (v && !is) { menus.base(pause); menus.sound('open'); } else if (!v && is) menus.base(null); },
     rest: v => { const is = menus.stack[0]?.id === 'rest'; if (v && !is) { menus.base(rest); menus.sound('open'); } else if (!v && is) menus.base(null); },
-    hud: v => { if (v !== hud.shown) hud.show(v); if (!v) setPrompt(''); },
+    // a scene hides the HUD: whatever is up goes at once, and an area name or toast that arrives meanwhile waits for the HUD to return
+    hud: v => { if (v !== hud.shown) hud.show(v); if (!v) return clearStage(); const w = held; held = {}; if (w.area) api.area(w.area); if (w.toast) api.toast(w.toast); },
     banner: (k, hold) => { const b = BANNERS[k]; const c = [...b.en], m = (c.length - 1) / 2; const total = hold ?? b.total; banner.className = `kn-banner ${k}`; banner.style.setProperty('--t', `${total}s`); $('.w', banner).setAttribute('aria-label', b.en); $('.w', banner).innerHTML = c.map((x, i) => (x === ' ' ? '<s></s>' : `<i style="--o:${i - m}">${x}</i>`)).join(''); $('.ja', banner).textContent = b.ja; show(banner, total); setPrompt(''); },
-    area: name => { if (name === areaName && area.classList.contains('on')) return; areaName = name; $('b', area).textContent = name; show(area, 4.2); },
-    toast: t => { $('b', toast).textContent = t.title; $('span', toast).textContent = t.sub ?? ''; const w = Object.values(WEAPONS).find(w => w.name === t.title); $('.ic', toast).innerHTML = w ? weaponIcon(w.id) : ''; flag(toast, 'plain', !w); show(toast, t.sub ? 5 : 3.6); },
+    area: name => { if (!hud.shown) { held.area = name; return; } if (name === areaName && area.classList.contains('on')) return; areaName = name; $('b', area).textContent = name; show(area, 4.2); },
+    toast: t => { if (!hud.shown) { held.toast = t; return; } $('b', toast).textContent = t.title; $('span', toast).textContent = t.sub ?? ''; const w = Object.values(WEAPONS).find(w => w.name === t.title); $('.ic', toast).innerHTML = w ? weaponIcon(w.id) : ''; flag(toast, 'plain', !w); show(toast, t.sub ? 5 : 3.6); },
     subtitle: (l: VoiceLine | null) => { if (!l || !settings.v.subtitles) return hide(subs); $('p', subs).textContent = l.ja; $('.en', subs).textContent = l.en; flag(subs, 'ormund', l.who === 'ormund'); show(subs, l.dur + 0.5); },
     bossBar: b => { hud.setBoss(b); flag(root, 'boss', !!b); },
     loading: (k, done) => { if (!loading && !done) { loading = true; omen.textContent = OMENS[Math.floor(Math.random() * OMENS.length)]; load.classList.add('on'); } line.style.transform = `scaleX(${clamp(done ? 1 : k, 0, 1)})`; if (done && loading) { loading = false; load.classList.remove('on'); } },

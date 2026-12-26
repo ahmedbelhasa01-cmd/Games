@@ -17,7 +17,7 @@ export interface Running { def: AttackDef; t: number; hit: Map<number, Set<Actor
 export abstract class Actor {
   id = NEXT++; name: string; team: 'player' | 'foe'; pos = new Vector3(); yaw = 0; vel = new Vector3(); scale: number; radius: number; height: number; mass: number;
   maxHp: number; hp: number; maxPoise: number; poise: number; protected poiseT = 0; alive = true; anim: Animator; model: CharacterModel; root = new Group(); weapon: Object3D | null = null;
-  hurt: Hurtbox[] = []; private hurtDefs: HurtDef[]; hittable = true; lockable = true; /** ignored by body separation */ ghost = false; state = 'move'; stateT = 0; atk: Running | null = null; sweeper: Sweeper; trackBones: string[] = [];
+  hurt: Hurtbox[] = []; private hurtDefs: HurtDef[]; hittable = true; lockable = true; /** how far away it can be locked on to */ lockRange = 22; /** ignored by body separation */ ghost = false; state = 'move'; stateT = 0; atk: Running | null = null; sweeper: Sweeper; trackBones: string[] = [];
   /** seconds of remaining freeze after contact */ hitstop = 0; /** 0..1 local time scale */ timeScale = 1;
   protected want = new Vector3(); protected yVel = 0; grounded = true; private airT = 0; protected push = new Vector3(); protected col: Collider; protected half: number; protected dropped: { body: Body; node: Object3D; t: number } | null = null; gripKeep = 1; /** second phase */ rage = false; surface = 'stone'; lastHitBy: Actor | null = null; frozen = false; /** scripted walks pass through the fog: ground only, no walls */ noclip = false; volScale = 1;
   constructor(public game: Game, lib: ClipLibrary, o: ActorOpts) {

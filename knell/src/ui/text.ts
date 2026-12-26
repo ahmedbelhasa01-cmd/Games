@@ -63,11 +63,11 @@ export const STATS: { k: 'vigor' | 'endurance' | 'strength'; label: string; note
 /** The credits page. Extend freely: a heading and its lines; an array line is [what, who]. */
 export const CREDITS: { head?: string; lines: (string | [string, string])[] }[] = [
   { lines: ['KNELL is a small, finished game about a bell that will not stop, and a sea that must not wake.'] },
-  { head: 'Voices', lines: [['Narrator', 'VOICEVOX:青山龍星'], ['Ormund, the Bell-Worn', 'VOICEVOX:麒ヶ島宗麟']] },
+  { head: 'Voices', lines: [['Narrator', 'VOICEVOX:麒ヶ島宗麟'], ['Ormund, the Bell-Worn, and the dead', 'VOICEVOX:青山龍星']] },
   { head: 'Figures and movement', lines: [['Universal Animation Library, Modular Character Outfits', 'Quaternius (CC0)']] },
   { head: 'Music and sound', lines: [['VSCO 2 Community Edition, recorded orchestra', 'Versilian Studios (CC0)']] },
   { head: 'Engine', lines: [['three.js', 'the three.js authors (MIT)'], ['Rapier physics', 'Dimforge (Apache 2.0)']] },
-  { head: 'Lettering', lines: [['Cormorant Garamond', 'Christian Thalmann, Catharsis Fonts (OFL)'], ['EB Garamond', 'Georg Duffner, Octavio Pardo (OFL)'], ['Shippori Mincho', 'FONTDASU (OFL)']] },
+  { head: 'Lettering', lines: [['Cormorant Garamond', 'The Cormorant Project Authors (OFL)'], ['EB Garamond', 'The EB Garamond Project Authors (OFL)'], ['Shippori Mincho', 'The Shippori Mincho Project Authors (OFL)']] },
 ];
 
 /** a line for the dark while the abbey loads */

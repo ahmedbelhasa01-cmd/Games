@@ -60,7 +60,7 @@ void main() {
   lit /= float( TAPS ); float v = kVisAt( p, vec3( 0.0 ) ).a; float l = 0.0;
   for ( int i = 0; i < ${MAX_LIGHTS}; i ++ ) { if ( lc[i].w <= 0.0 ) continue; vec3 q = lp[i].xyz - p; float r2 = dot( q, q ), f = 1.0 - r2 * r2 / pow( lp[i].w, 4.0 ); if ( f > 0.0 ) l += lc[i].w * f * f / ( r2 + 0.25 ); }
   if ( glow.w > 0.0 ) { float r = length( p.xz - K_WIND.zw ); l += glow.w * smoothstep( 27.0, 14.0, r ) * exp( - max( h, 0.0 ) / 1.7 ) * mix( 0.25, 1.9, n2 ); }
-  o = vec4( vec3( lit, mix( K_VISMIN, 1.0, v ), l ) * d, d );
+  o = vec4( vec3( lit, mix( K_MISC.x, 1.0, v ), l ) * d, d );
 }
 `;
 const SUM = /* glsl */`

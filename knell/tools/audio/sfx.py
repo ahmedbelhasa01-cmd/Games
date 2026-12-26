@@ -315,5 +315,17 @@ def _(r): return E_(me(r, ('ふっ', 'はっ', 'んっ', 'くっ', 'ふんっ')[
 def _(r): return E_(me(r, ('ぐっ', 'うっ', 'かっ', 'あぐっ', 'くうっ')[r.i], 1, 1.05))
 @snd('player_death', 2, -18, -6, tol=.08)
 def _(r): return E_(layer((me(r, ('があっ', 'ぐああっ')[r.i], 0, .9), 0, 0), (bp(speed(s('exhale'), -3), 200, 4000), .7, -5), n=2.0))
+# ------------------------------------------------------------------ far sounds of the place, scattered by the game around the listener
+@snd('amb_drip', 8, -24, -12, tol=.03)
+def _(r): x = s('drops', r.k(count('drops'))); d = slices('drops', .3, .15, .004, r.k(count('drops'))) or [0]; x = cut(x, d[r.k(len(d))], None)[:S(.7)]; return tailcut(tight(layer((decay(speed(x, r.u(-5, 6)), .5), 0, 0), (decay(speed(s('chime_D5'), r.u(3, 9)), .12), 0, -22), n=.8)))
+@snd('amb_creak', 5, -24, -10, tol=.3, dur=(1, 6))
+def _(r): return tailcut(tight(lp(layer((env(sway(r, np.concatenate([groan(r, r.i % 3, r.u(-15, -10), 2.6)] * 1), -2), [(0, .3), (.8, 1), (2.6, 0)]), 0, 0), (groan(r, r.k(3), -20, 3), .5, -5), (decay(speed(s('sheet_low', r.k(3)), -12), 1.2), r.u(.9, 1.6), -14), n=3.6), 2200), -30))
+@snd('amb_chain', 4, -26, -12, tol=.1)
+def _(r): return tailcut(tight(lp(layer((grab('chain_long', r, 1.3, fi=.2, fo=.7), 0, 0), (small(r.u(600, 900), 1.6, 70 + r.i, .3), r.u(.3, .8), -10), n=2.2), 3500), -30))
+@snd('amb_bell', 3, -26, -9, stereo=True, tol=.1, dur=(5, 12))
+def _(r):  # a drowned bell a mile off: strike gone, only the hum and its neighbours, smeared by distance
+    b = bell(.5, 9, .4, 200 + r.i, False, D2 * (1, 1, 2 ** (5 / 12))[r.i]); b = lp(shelf(b, 600, -9), 1400, 2); w = conv(b, norm(decay(cut(s('ir_hall', 0, mono=False), .02, 3), 3.5))); return fade(layer((b, 0, -5), (w, .04, 0), n=10), .02, 3)
+@snd('amb_moan', 3, -26, -13, tol=.3, dur=(1, 6))
+def _(r): v = V(('おおおお', 'うううう', 'あああう')[r.i], 86, .5); v = lp(sway(r, speed(v, -6), -3, .7), 1300); return fade(v, .3, .8)
 if __name__ == '__main__':
     import build; build.sfx(sys.argv[1:])

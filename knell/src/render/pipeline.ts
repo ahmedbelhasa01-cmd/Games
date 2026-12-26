@@ -31,7 +31,7 @@ export class RenderPipeline implements PipelineApi {
   /** hand these to custom ShaderMaterials */ uniforms = shared; /** where the player is; the near shadow map then centres on it instead of on the camera */ focus: Vector3 | null = null; dynamicResolution: boolean;
   private scr: Screen; private q: Q = LITE; private sun: Sun; private fog: Fog; private sky: Sky; private vis: SkyVis; private post: Post; private vel = new Velocity(); private view = new Buffers(); private sheet = new Buffers(); private tiny = target(1, 1, { depth: true }); private rcam = new PerspectiveCamera(); private none = new PerspectiveCamera(); private size = new Vector2();
   private a: Flat; private b: Flat; private look: Flat = {}; private t = 1; private dur = 0; private painted = -1; private lit = -1; private time = 0; private frame = 0; private scaleNow = 1;
-  private lamps: Lamp[] = []; private slots: PointLight[] = []; private lp = new Float32Array(MAX_LIGHTS * 4); private lc = new Float32Array(MAX_LIGHTS * 4); private ember = 0;
+  private eye = 1; private lamps: Lamp[] = []; private slots: PointLight[] = []; private lp = new Float32Array(MAX_LIGHTS * 4); private lc = new Float32Array(MAX_LIGHTS * 4); private ember = 0;
   private seen = new WeakSet<Object3D>(); private actors = new WeakSet<Object3D>(); private still: { o: Mesh; s: number }[] = []; private fxCount = 0; private mats = new WeakSet<Material>(); private grow = false;
   private prevVP = new Matrix4(); private VP = new Matrix4(); private m4 = new Matrix4(); private camPos = new Vector3(); private camDir = new Vector3(); private camWas = new Vector3(); private hasHist = false; private hi = 0; private tmp = new Vector3(); private col = new Color();
   constructor(canvas: HTMLCanvasElement, public scene: Scene, private cam: PerspectiveCamera, private opts: PipeOpts = {}) {
@@ -40,7 +40,7 @@ export class RenderPipeline implements PipelineApi {
     this.scr = new Screen(R); this.sun = new Sun(scene, this.scr); this.vis = new SkyVis(this.scr); this.sky = new Sky(this.scr, opts.lite ? 1024 : 2048); this.post = new Post(this.scr);
     for (let i = 0; i < MAX_LIGHTS; i++) { const l = new PointLight(0xffffff, 0, 1, 2); l.layers.enableAll(); l.name = 'lamp' + i; this.slots.push(l); scene.add(l); }
     this.fog = new Fog(this.scr, this.sun.near, this.sun.far, { p: this.lp, c: this.lc }); this.vel.gone = o => this.seen.delete(o); this.none.layers.set(31); this.rcam.matrixAutoUpdate = this.rcam.matrixWorldAutoUpdate = false; this.sun.bounds.set(new Vector3(-14, -7, -12), new Vector3(38, 54, 146)); this.sun.dir(this.sunDir);
-    this.mood = opts.mood ?? 'dusk'; this.a = this.b = flat(LOOKS[this.mood]); blend(this.a, this.b, 1, this.look); this.setQuality(opts.quality ?? 'high');
+    this.mood = opts.mood ?? 'dusk'; this.a = this.b = flat(LOOKS[this.mood]); blend(this.a, this.b, 1, this.look); this.eye = this.b.exposure[0]; this.setQuality(opts.quality ?? 'high');
   }
   get depthTexture() { return this.view.scene.depthTexture; }
   get canvas() { return this.R.domElement; }
@@ -49,7 +49,7 @@ export class RenderPipeline implements PipelineApi {
     const q = (this.q = this.opts.lite ? LITE : QUALITY[k]); this.sun.size(q.near[0], q.near[1], Math.min(q.far, this.R.capabilities.maxTextureSize), q.taps, q.search); this.sun.dir(this.sunDir); this.fog.size(q.fog[0], q.fog[1], q.fog[2], q.fog[3]);
     if (q.ao) { const d = this.post.ao.defines!; if (d.SLICES !== q.ao[0] || d.STEPS !== q.ao[1]) { d.SLICES = q.ao[0]; d.STEPS = q.ao[1]; this.post.ao.needsUpdate = true; } } this.scaleNow = 1; this.hasHist = false;
   }
-  setMood(m: MoodId, seconds: number) { if (m === this.mood && this.t >= 1) return; this.mood = m; this.a = Object.fromEntries(Object.entries(this.look).map(([k, v]) => [k, v.slice()])); this.b = flat(LOOKS[m]); this.t = seconds > 0 ? 0 : 1; this.dur = seconds; if (seconds <= 0) { blend(this.b, this.b, 1, this.look); this.painted = this.lit = -1; } }
+  setMood(m: MoodId, seconds: number) { if (m === this.mood && this.t >= 1) return; this.mood = m; this.a = Object.fromEntries(Object.entries(this.look).map(([k, v]) => [k, v.slice()])); this.b = flat(LOOKS[m]); this.t = seconds > 0 ? 0 : 1; this.dur = seconds; if (seconds <= 0) { this.eye = this.b.exposure[0]; blend(this.b, this.b, 1, this.look); this.painted = this.lit = -1; } }
   /** ground fog, replacing the default pools */
   setFogAreas(a: FogArea[]) { this.fog.areas(a); }
   resize(w: number, h: number, dpr: number) { this.R.setPixelRatio(1); this.R.setSize(Math.round(w * dpr), Math.round(h * dpr), false); const s = this.R.domElement.style; s.width = w + 'px'; s.height = h + 'px'; }
@@ -99,7 +99,7 @@ export class RenderPipeline implements PipelineApi {
   private uniformsFor() {
     const L = this.look, k = L.sunI[0]; setG(1, L.sun[0] * k, L.sun[1] * k, L.sun[2] * k, 0.013); setG(6, L.fill[0] * L.fillI[0], L.fill[1] * L.fillI[0], L.fill[2] * L.fillI[0], 26); setG(7, L.edge[0], L.dark[0], this.frame % 8, 0.3);
     setG(10, L.amb[0] * L.ambI[0], L.amb[1] * L.ambI[0], L.amb[2] * L.ambI[0], L.fogSun[0]); setG(17, L.back[0] * L.backI[0], L.back[1] * L.backI[0], L.back[2] * L.backI[0]); setG(12, L.g[0], 0.32, L.gMix[0], L.cap[0]); setG(21, L.fog[0], L.fogH[0], 0, L.pool[0]);
-    const e = L.ember[0] * (0.85 + 0.15 * Math.sin(this.time * 1.7) * Math.sin(this.time * 0.63)); this.ember = e; setG(22, 1.5 * e, 0.3 * e, 0.055 * e); G[23 * 4] = 0.02; G[23 * 4 + 1] = 0.62; setG(18, this.time * 0.22, -this.time * 0.5, 0, 109);
+    const e = L.ember[0] * (0.85 + 0.15 * Math.sin(this.time * 1.7) * Math.sin(this.time * 0.63)); this.ember = e; setG(22, 1.5 * e, 0.3 * e, 0.055 * e); G[23 * 4] = 0.02; G[23 * 4 + 1] = 0.62; setG(25, L.veil[0], 0, 0); setG(18, this.time * 0.22, -this.time * 0.5, 0, 109);
     this.sun.near.color.setRGB(L.sun[0], L.sun[1], L.sun[2], LinearSRGBColorSpace); this.sun.near.intensity = k; this.scene.environmentIntensity = L.env[0]; G[3] = this.time;
   }
   private lampsFor(dt: number) {
@@ -140,7 +140,7 @@ export class RenderPipeline implements PipelineApi {
     if (this.fxCount > 0) cur = this.effects(b, cur, rc, cam);
     // 7 bloom, tone, grade
     const x = this.fx, blur = clamp01(x.blur); const bl = p.bloom(b, cur, 1.5, 1.6, blur, q.bloom); const F = p.final.uniforms; F.t.value = cur.texture; F.tB.value = bl.texture; F.px.value = [1 / w, 1 / h]; const fx = !temporal;
-    F.a.value = [L.exposure[0], L.bloom[0], blur > 0 ? smooth(blur) : 0, temporal ? 0.35 : 0.12]; F.b.value = [L.contrast[0], L.sat[0], L.vig[0] + x.vignette * 0.7, 0.028]; F.c.value = [clamp01(x.fade), clamp01(x.desaturate), clamp01(x.hurt), clamp01(x.letterbox)]; F.d.value = [temporal ? this.time : 0.37, this.size.x / this.size.y, fx ? 1 : 0, 0];
+    F.a.value = [this.eye, L.bloom[0], blur > 0 ? smooth(blur) : 0, temporal ? 0.35 : 0.12]; F.b.value = [L.contrast[0], L.sat[0], L.vig[0] + x.vignette * 0.7, 0.028]; F.c.value = [clamp01(x.fade), clamp01(x.desaturate), clamp01(x.hurt), clamp01(x.letterbox)]; F.d.value = [temporal ? this.time : 0.37, this.size.x / this.size.y, fx ? 1 : 0, 0];
     F.shTint.value = L.shadow; F.hiTint.value = L.high; F.lift.value = [L.lift[0], L.lift[0], L.lift[0]]; F.gamma.value = [L.gamma[0], L.gamma[0], L.gamma[0]]; const fc = x.fadeColor; F.fadeCol.value = [((fc >> 16) & 255) / 255, ((fc >> 8) & 255) / 255, (fc & 255) / 255];
     if (fx) { this.scr.draw(p.final, b.ldr); p.fxaa.uniforms.t.value = b.ldr.texture; p.fxaa.uniforms.px.value = [1 / w, 1 / h]; this.scr.draw(p.fxaa, null); } else this.scr.draw(p.final, null);
     this.scene.matrixWorldAutoUpdate = auto;
@@ -151,7 +151,7 @@ export class RenderPipeline implements PipelineApi {
     R.setRenderTarget(null); R.setRenderTarget(t); const lm = rc.layers.mask; rc.layers.set(FX_LAYER); rc.projectionMatrix.copy(cam.projectionMatrix); rc.projectionMatrixInverse.copy(cam.projectionMatrixInverse); R.render(this.scene, rc); rc.layers.mask = lm; return t;
   }
   private begin(dt: number, time: number) {
-    this.R.info.reset(); this.time = time; this.frame++; if (this.t < 1) { this.t = Math.min(1, this.t + (this.dur > 0 ? dt / this.dur : 1)); blend(this.a, this.b, smooth(this.t), this.look); } this.scene.updateMatrixWorld(); this.adopt(); if (!this.vis.baked && this.still.length > 3 && this.frame > 1) this.bake(); this.uniformsFor(); this.lampsFor(dt); this.paint();
+    this.R.info.reset(); this.time = time; this.frame++; if (this.t < 1) { this.t = Math.min(1, this.t + (this.dur > 0 ? dt / this.dur : 1)); blend(this.a, this.b, smooth(this.t), this.look); } this.eye += (this.b.exposure[0] - this.eye) * (1 - Math.exp(-dt * 2.6)); /* eyes adapt within about a second, however slowly the weather turns */ this.scene.updateMatrixWorld(); this.adopt(); if (!this.vis.baked && this.still.length > 3 && this.frame > 1) this.bake(); this.uniformsFor(); this.lampsFor(dt); this.paint();
   }
   render(dt: number, time: number) { this.camPos.setFromMatrixPosition(this.cam.matrixWorld); this.begin(dt, time); if (this.dynamicResolution && dt > 0) this.pace(); this.draw(this.cam, this.view, this.q.taa && this.opts.temporal !== false); }
   /** same picture through another camera, at the renderer's current size, with nothing carried over between frames */

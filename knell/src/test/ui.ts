@@ -31,7 +31,7 @@ const spawn = (id: string, x: number, z: number, yaw = 0) => { const d = FOES[id
 const tone = { yard: 0x9aa3a6, fog: 0xdcd7c6, dark: 0x15191b, title: 0x9aa3a6 }[bg] ?? 0x9aa3a6; game.scene.background = new THREE.Color(tone); game.scene.fog = new THREE.Fog(tone, bg === 'yard' ? 14 : 5, bg === 'dark' ? 26 : 40);
 if (q.has('paint')) { const c = paintBackdrop(q.get('paint') as Backdrop, innerWidth, innerHeight); host.append(c); }
 game.systems.push(ui); game.cam.cam.aspect = innerWidth / innerHeight; game.cam.snap(Math.PI); addEventListener('resize', () => { R.setSize(innerWidth, innerHeight, false); game.cam.cam.aspect = innerWidth / innerHeight; });
-const render = () => R.render(game.scene, game.cam.cam); const step = (n = 1) => { for (let i = 0; i < n; i++) game.update(1 / 60); render(); };
+const render = () => R.render(game.scene, game.cam.cam); const step = (n = 1) => { for (let i = 0; i < n; i++) { game.update(1 / 60); if (q.has('tick')) ui.tick(1 / 60); } render(); };
 const LINE = (who: 'narrator' | 'ormund', ja: string, en: string): VoiceLine => ({ id: 'x', who, ja, en, dur: 60 });
 const near = { id: 'v', pos: new THREE.Vector3(0, 0, 4), radius: 3, prompt: 'Kneel at the Vigil', enabled: () => vigil, use: () => {} }; let vigil = false; game.interactables.push(near);
 const hurt = (f: Foe, dmg: number) => { f.hp -= dmg; game.bus.emit('hit', { attacker: p, target: f, dmg, pos: f.pos.clone(), dir: new THREE.Vector3(0, 0, 1), limb: 'torso', kind: 'slash', heavy: false, blocked: false, killed: false, broke: false, surface: 'flesh', attack: { id: 'x' } } as any); };
@@ -45,7 +45,7 @@ let bossHp = 1; const states: Record<string, () => void> = {
   boss2: () => { states.boss(); const f = game.foes[game.foes.length - 1] as Foe; hurt(f, 520); game.bus.emit('bossPhase', { boss: f, phase: 2 }); step(30); hurt(f, 64); step(10); ui.subtitle(LINE('ormund', '鐘は、まだ鳴っている。', 'The bell is still ringing.')); },
   death: () => { ui.hud(true); ui.banner('death'); }, victory: () => { ui.hud(true); ui.banner('victory'); }, vigil: () => { ui.hud(true); ui.banner('vigil'); }, recovered: () => { ui.hud(true); ui.banner('recovered'); },
   area: () => { ui.hud(true); ui.area('The Processional'); }, toast: () => { ui.hud(true); ui.toast({ title: "Sexton's Sword", sub: 'A gravedigger’s arming sword. Quick, honest, forgiving.' }); }, toast2: () => { ui.hud(true); ui.toast({ title: 'The gate stands open' }); },
-  subs: () => ui.subtitle(LINE('narrator', '鐘が鳴るかぎり、海は眠っていた。だが鐘撞きは、死者のために撞くのをやめた。', 'While the bell sounded, the sea slept. Then the ringer stopped tolling for the dead, and began to keep them.')), skip: () => { states.subs(); ui.skipHint(true, 0.55); },
+  subs: () => ui.subtitle(LINE('narrator', '名を、オルムント。鐘をこうべに戴き、いまも独り、潮の刻を数えている。', 'Ormund was he named. He bears the bell upon his head, and yet, alone, he counts the hours of the tide.')), skip: () => { states.subs(); ui.skipHint(true, 0.55); },
   promptsubs: () => { states.prompt(); states.subs(); },
 };
 const key = (code: string, n = 1) => { for (let i = 0; i < n; i++) dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true })); };

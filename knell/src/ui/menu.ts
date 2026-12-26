@@ -20,13 +20,14 @@ export class Menus {
     root.addEventListener('contextmenu', e => { e.preventDefault(); if (this.open) this.nav('back'); });
     root.addEventListener('wheel', e => { const s = this.top?.scroll; if (s) this.scroll(e.deltaY); }, { passive: true });
   }
+  /** milliseconds; the interface swaps this for game time when a test drives it */ now = () => performance.now();
   get top(): Page | undefined { return this.stack[this.stack.length - 1]; }
   get open() { return this.stack.length > 0; }
   sound(k: 'move' | 'select' | 'back' | 'open') { this.audio()?.ui(k); }
   /** replace everything with one base page, or close */
   base(p: Page | null) {
     for (const q of this.stack) q.el.classList.remove('on'); const was = this.open; this.stack = p ? [p] : []; this.pending = null; this.busy = false;
-    if (p) { p.sel = 0; this.openedAt = performance.now(); p.enter?.(); p.el.classList.add('on'); this.select(p, p.sel, true); this.prev = this.pad()?.buttons.map(b => b.pressed) ?? []; if (!was) { this.game.input.release(); } this.game.input.clear(); }
+    if (p) { p.sel = 0; this.openedAt = this.now(); p.enter?.(); p.el.classList.add('on'); this.select(p, p.sel, true); this.prev = this.pad()?.buttons.map(b => b.pressed) ?? []; if (!was) { this.game.input.release(); } this.game.input.clear(); }
     this.changed();
   }
   push(p: Page) { this.top?.el.classList.remove('on'); this.stack.push(p); p.sel = 0; p.enter?.(); p.el.classList.add('on'); this.select(p, 0, true); this.sound('select'); this.changed(); }
@@ -42,7 +43,7 @@ export class Menus {
   private scroll(dy: number) { const s = this.top!.scroll!; s.scrollTop += dy; }
   nav(n: Nav) {
     const p = this.top; if (!p || this.busy) return; const it = p.items[p.sel];
-    if (n === 'back') { if (performance.now() - this.openedAt < 160) return; p.back?.(); return; }
+    if (n === 'back') { if (this.stack.length < 2 && this.now() - this.openedAt < 160) return; p.back?.(); return; }
     if (p.scroll && (n === 'up' || n === 'down')) { this.scroll((n === 'up' ? -1 : 1) * innerHeight * 0.07); return; }
     if (n === 'up' || n === 'down') return this.select(p, p.sel + (n === 'up' ? -1 : 1));
     if (n === 'left' || n === 'right') { if (it?.adjust?.(n === 'left' ? -1 : 1)) this.sound('move'); return; }

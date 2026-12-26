@@ -10,13 +10,13 @@ SHEETS = {'skirt': (260, 150), 'scap': (64, 200), 'shroud': (110, 130)}
 def initial(name):
     nu, nv = SHEETS[name]; u, v = np.linspace(0, 1, nu), np.linspace(0, 1, nv)
     if name == 'skirt':
-        g = .40; th = g + u * (2 * np.pi - 2 * g); W = waist_ring(th); back = .5 - .5 * np.cos(th); fl = np.radians(24 + 13 * back ** 2); L = 1.035 + .20 * back ** 2.2 + .015 * np.sin(th * 3 + 1); d = np.stack([np.sin(th) * np.sin(fl), -np.cos(fl), np.cos(th) * np.sin(fl)], -1); P = W[None] + d[None] * (L[None, :, None] * v[:, None, None]); pl = np.sin(th * 23 + 1.5 * np.sin(th * 5)) * .0055; out = np.stack([np.sin(th), th * 0, np.cos(th)], -1); P = P + (out * pl[:, None])[None] * (1 + 2.2 * v[:, None, None]); return P
+        g = .40; th = g + u * (2 * np.pi - 2 * g); W = waist_ring(th); back = .5 - .5 * np.cos(th); fl = np.radians(24 + 13 * back ** 2); L = .945 + .150 * back ** 2.4 + .022 * np.sin(th * 3 + 1) + .030 * perlin(np.stack([th * 2.3, th * 0 + 5.1, th * 0], 1)) + .022 * perlin(np.stack([th * 7.1, th * 0 + 1.1, th * 0], 1)); d = np.stack([np.sin(th) * np.sin(fl), -np.cos(fl), np.cos(th) * np.sin(fl)], -1); P = W[None] + d[None] * (L[None, :, None] * v[:, None, None]); pl = np.sin(th * 23 + 1.5 * np.sin(th * 5)) * .0055; out = np.stack([np.sin(th), th * 0, np.cos(th)], -1); P = P + (out * pl[:, None])[None] * (1 + 2.2 * v[:, None, None]); return P
     if name == 'scap': # hangs from under the bell's lip down the chest
         x = (u - .5) * .235; top = 1.335; L = 1.10; P = np.empty((nv, nu, 3))
-        for j, q in enumerate(v): y = top - L * q; z = np.interp(y, [.2, .95, 1.05, 1.16, 1.25, 1.335], [.150, .130, .112, .112, .128, .122]); P[j] = np.stack([x * (1 - .10 * q), np.full(nu, y), np.full(nu, z) - (x / .2) ** 2 * .22 * (1 - .5 * q) + .004 * np.sin(x * 90 + 1)], -1)
+        for j, q in enumerate(v): y = top - L * q; z = np.interp(y, [.2, .95, 1.05, 1.16, 1.25, 1.335], [.190, .165, .135, .145, .180, .185]); P[j] = np.stack([x * (1 - .10 * q), np.full(nu, y), np.full(nu, z) - (x / .2) ** 2 * .22 * (1 - .5 * q) + .004 * np.sin(x * 90 + 1)], -1)
         return P
     if name == 'shroud': # a torn cope thrown over the right arm of the yoke
-        xs = -.10 - u * .47; c = np.array([gear.yat(x) for x in xs]); h = gear.yoke_h(xs) / 2; w = gear.yoke_w(xs) / 2; P = np.empty((nv, nu, 3)); L = .80 + .16 * np.sin(u * 2.4)
+        xs = -.150 - u * .36; c = np.array([gear.yat(x) for x in xs]); h = gear.yoke_h(xs) / 2; w = gear.yoke_w(xs) / 2; P = np.empty((nv, nu, 3)); L = .50 + .20 * np.sin(u * 2.6) + .05 * np.sin(u * 17 + 1)
         for j, q in enumerate(v):
             s = q * L; over = .075; a = np.clip(s / over, 0, 1); y = c[:, 1] + h + .008 - np.maximum(0, s - over) ; z = c[:, 2] + w * .9 - a * (2 * w * .9 + .016); P[j] = np.stack([xs + (u - .5) * .10 * np.maximum(0, s - over), y, z - np.maximum(0, s - over) * .10 + .010 * np.sin(u * 40 + 2 * np.sin(u * 9)) * np.clip((s - .05) * 6, 0, 1)], -1)
         return P

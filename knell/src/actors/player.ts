@@ -50,7 +50,7 @@ export class Player extends Actor {
   private poll() { const a = this.game.input.takeLatest(ACTIONS); return a && this.control ? this.act(a) : false; }
   get canInteract() { return this.alive && this.control && this.state === 'move'; }
   think(dt: number) {
-    const g = this.game, inp = g.input; const A = this.anim; this.iT += dt; if (this.lock && (!this.lock.alive || !this.lock.hittable || distXZ(this.lock.pos, this.pos) > 26)) g.cam.relock();
+    const g = this.game, inp = g.input; const A = this.anim; this.iT += dt; if (this.lock && (!this.lock.alive || !this.lock.hittable || distXZ(this.lock.pos, this.pos) > this.lock.lockRange + 4)) g.cam.relock();
     this.regenT -= dt; const st = this.state; const regen = st === 'attack' || st === 'roll' || st === 'back' ? 0 : this.guarding ? 14 : 44; if (this.regenT <= 0 && !this.sprinting) this.stamina = Math.min(this.maxStamina, this.stamina + regen * dt);
     if (!this.alive) { this.want.set(0, 0, 0); return; } const w = this.wish(), wl = Math.min(1, w.length());
     const t = A.act?.t ?? 0; this.actMoves = false; let speed = 0;

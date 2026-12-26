@@ -129,9 +129,17 @@ def skin(f, r, keep=.45, off=.0012):
     h = f.h; pad = int(np.ceil(r / h)) + 2; D = np.pad(f.D, pad, mode='edge'); o = D > 0; e = nd.distance_transform_edt(o).astype(F) * h; e = np.where(o, np.where(np.abs(D) < 1.5 * h, np.maximum(D, 0), e), 0)
     big = e < r; inn = nd.distance_transform_edt(big).astype(F) * h; out = nd.distance_transform_edt(~big).astype(F) * h; C = np.where(big, r - inn, r + out) - off; C = nd.gaussian_filter(C, 1.3); C = C[pad:-pad, pad:-pad, pad:-pad]
     f.D = smin(f.D, C * (1 - keep) + np.minimum(f.D, C + .02) * keep, .004).astype(F); return f
+def bulk(f):
+    """a bell-ringer's barrel: deepen and widen the chest and fatten shoulders and arms without moving a joint"""
+    X, Y, Z = f.ax[0][:, None, None], f.ax[1][None, :, None], f.ax[2][None, None, :]; m = sstep(1.10, 1.27, Y) * (1 - sstep(1.50, 1.59, Y)); a = sstep(.17, .31, X); D = np.empty_like(f.D)
+    off = (.017 * sstep(.15, .26, X) * (1 - .45 * sstep(.40, .55, X)) * (1 - sstep(.66, .78, X)) * (Y > 1.3))
+    for i in range(0, f.n[0], 24):
+        s = slice(i, i + 24); x = X[s]; q = np.broadcast_arrays(x - .10 * m * np.minimum(x, .17) * (1 - a[s]), Y, -.052 + (Z + .052) / (1 + .26 * m * (1 - a[s]))); D[s] = f.sample(np.stack(q, -1)) - off[s]
+    f.D = D.astype(F)
 def build(lo, hi, h, r):
     f = Field(lo, hi, h); torso(f); arm(f); hand(f); leg(f); foot(f); skin(f, r)
     if hi[0] > .8: skin_detail(f)
+    if hi[1] > 1.6: bulk(f)
     if lo[1] < 0: flat_sole(f)
     return f
 WINS = {'upper': ((-.02, .84, -.27), (.88, 1.66, .13), .0026, .030), 'hand': ((.80, 1.34, -.21), (1.16, 1.52, .03), .0014, .005), 'leg': ((-.02, -.012, -.19), (.21, 1.05, .19), .0022, .012)}

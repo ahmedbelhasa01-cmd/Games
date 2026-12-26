@@ -101,6 +101,8 @@ export class Tutor {
     b.on('roll', e => { if (me(e.who)) this.did('roll'); }); b.on('lock', e => { if (e.target) this.did('lock'); }); b.on('drink', e => { if (me(e.who)) this.did('flask'); }); b.on('weapon', () => { if (this.T > 1) this.did('weapon'); });
   }
   reset() { this.done.clear(); this.cur = null; this.t = this.moved = this.looked = this.T = 0; this.gap = 1.6; this.put(null); }
+  /** take the current lesson away without counting it as learned */
+  drop() { this.cur = null; this.gap = 1.4; this.put(null); }
   did(a: string) { if (this.done.has(a)) return; this.done.add(a); if (this.cur?.parts.some(p => p.a === a)) this.strike(a); }
   private wants(id: string) { const g = this.game, p = g.player; const near = g.foes.some(f => f.alive && f.hittable && Math.hypot(f.pos.x - p.pos.x, f.pos.z - p.pos.z) < 13 && Math.abs(f.pos.y - p.pos.y) < 4);
     return id === 'move' ? true : id === 'strike' ? this.done.has('move') : id === 'roll' ? this.done.has('light') || near : id === 'lock' ? near && !p.lock : id === 'flask' ? p.hp < p.maxHp * 0.6 && p.flasks > 0 : id === 'weapon' ? p.owned.length > 1 : false; }

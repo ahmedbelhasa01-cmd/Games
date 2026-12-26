@@ -49,3 +49,20 @@ def low(kind, tris):
     V = smooth(V, Q, 2, .5, np.where(V[:, 0] < 1e-6, 0, 1.0) if kind != 'hand' else None); V, T = decimate(V, Q, tris)
     if kind != 'hand': V[np.abs(V[:, 0]) < .0015, 0] = 0
     np.savez(fn, V=V, T=T); return V, T
+SKIN = (('trunk', 7000, 1.0), ('hand', 3000, 1.25), ('leg', 2600, .62))
+def swap(b): return b[:-2] + ('_r' if b.endswith('_l') else '_l') if b[-2:] in ('_l', '_r') else b
+def unwrap(v0=.1):
+    """half trunk, hand and leg share one atlas above v = v0 (both sides of the body use the same texels); returns [(kind, V, T, uv, grp)]"""
+    fn = os.path.join(CACHE, 'skin_uv.npz'); L = [(k, *low(k, n), sc) for k, n, sc in SKIN]; stamp = sum(float(np.abs(V).sum()) for _, V, _, _ in L) + v0
+    if os.path.exists(fn):
+        z = np.load(fn)
+        if abs(z['stamp'] - stamp) < 1e-6: return [(k, z[k + 'V'], z[k + 'T'], z[k + 'uv'], z[k + 'g']) for k, _, _ in SKIN]
+    b = reset(); o0 = 0; allV, allT = [], []
+    for i, (k, V, T, sc) in enumerate(L): allV.append(V * sc + [i * 3, 0, 0]); allT.append(T + o0); o0 += len(V)
+    o = to_object('skin', np.vstack(allV), np.vstack(allT)); activate(o); b.ops.object.mode_set(mode='EDIT'); b.ops.mesh.select_all(action='SELECT'); b.ops.uv.smart_project(angle_limit=np.radians(72), island_margin=.0016, area_weight=.3, correct_aspect=True, scale_to_bounds=False)
+    b.ops.uv.pack_islands(margin=.0022, rotate=True); b.ops.object.mode_set(mode='OBJECT'); me = o.data; U = np.empty(len(me.loops) * 2); me.uv_layers.active.data.foreach_get('uv', U); U = U.reshape(-1, 3, 2); vi = np.empty(len(me.loops), int); me.loops.foreach_get('vertex_index', vi); vi = vi.reshape(-1, 3)
+    d1, d2 = U[:, 1] - U[:, 0], U[:, 2] - U[:, 0]; print('uv fill', round(float(np.abs(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]).sum() / 2), 3), U.min((0, 1)), U.max((0, 1))); U[..., 1] = v0 + (1 - v0) * U[..., 1]; out, sv, o0 = [], dict(stamp=stamp), 0
+    for (k, V, T, sc) in L:
+        m = (vi[:, 0] >= o0) & (vi[:, 0] < o0 + len(V)); t, u = vi[m] - o0, U[m]; key = np.stack([t.ravel(), *np.round(u.reshape(-1, 2).T * 1e6).astype(int)], 1); uq, inv = np.unique(key, axis=0, return_inverse=True); g = uq[:, 0]; uv = np.zeros((len(uq), 2)); uv[inv.ravel()] = u.reshape(-1, 2); r = (V[g], inv.reshape(-1, 3), uv, g); out.append((k, *r)); o0 += len(V)
+        for n, a in zip(('V', 'T', 'uv', 'g'), r): sv[k + n] = a
+    np.savez(fn, **sv); return out
