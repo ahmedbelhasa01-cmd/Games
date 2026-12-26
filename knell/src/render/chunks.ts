@@ -43,7 +43,7 @@ uniform vec4 kG[26];
 #define K_DENS kG[21]
 #define K_EMB kG[22]
 #define K_FAR2 kG[23]
-#define K_SSR kG[24]
+#define K_FOC kG[24]
 #define K_MISC kG[25]
 float kIGN( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }
 float kHG( float c, float g ) { float d = 1.0 + g * g - 2.0 * g * c; return ( 1.0 - g * g ) * 0.0795775 / ( d * sqrt( d ) ); }
@@ -164,6 +164,8 @@ const LIGHT_END = /* glsl */`
 		// light creeping round the edge of a backlit figure: cloth fuzz, wet skin, mist on metal
 		float kEdge = pow( 1.0 - kFace, 3.5 ) * saturate( dot( - geometryViewDir, directionalLights[ 0 ].direction ) * 0.75 + 0.35 ) * saturate( dot( geometryNormal, directionalLights[ 0 ].direction ) * 0.6 + 0.62 );
 		reflectedLight.directSpecular += directionalLights[ 0 ].color * K_RIM * kEdge * mix( 0.22 * kV.a, 1.0, kShade );
+		float kMe = K_FOC.w * ( 1.0 - smoothstep( 0.55, 0.95, length( kWorld.xz - K_FOC.xz ) ) ); // the player keeps the clearest outline of all
+		reflectedLight.directSpecular += K_MISC.yzw * pow( 1.0 - kFace, 2.1 ) * saturate( kN.y * 0.55 + 0.6 ) * ( 0.7 + 1.0 * kMe ) * mix( 0.45, 1.0, kFade );
 	#endif
 }
 `;

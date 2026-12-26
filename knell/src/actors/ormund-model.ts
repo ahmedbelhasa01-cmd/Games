@@ -62,7 +62,7 @@ function patch(m: MeshStandardMaterial | MeshDepthMaterial, fx: Fx, kind: 'body'
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   const vec3 EMBER = vec3(1., .115, .018);
   ${EMIT[kind]}
-  if (uAsh > 0.) totalEmissiveRadiance += EMBER * (smoothstep(.03, .0, ashE) * 9. + smoothstep(.12, .0, ashE) * .9);
+  if (uAsh > 0.) totalEmissiveRadiance += EMBER * (smoothstep(.020, .0, ashE) * 5. + smoothstep(.10, .0, ashE) * .5) * (.35 + .9 * on(vRest * 13. + uTime * .4));
   if (uFlash > 0.) { float f = 1. - saturate(dot(normal, normalize(vViewPosition))); totalEmissiveRadiance += vec3(.82, .9, 1.) * uFlash * (.04 + .45 * f * f * f); }`);
   };
 }
@@ -72,13 +72,13 @@ const ALB: Record<string, string> = {
 };
 const EMIT: Record<string, string> = {
   // rope that caught: sparks creeping in the char
-  body: 'totalEmissiveRadiance += EMBER * char * smoothstep(.70, .86, on(vRest * 95. + vec3(0., -uTime * .35, 0.)) * .6 + on(vRest * 31. + uTime * .25) * .5) * 3.2;', gear: 'totalEmissiveRadiance += EMBER * char * smoothstep(.70, .86, on(vRest * 95. + vec3(0., -uTime * .35, 0.)) * .6 + on(vRest * 31. + uTime * .25) * .5) * 3.2;',
+  body: 'totalEmissiveRadiance += EMBER * char * smoothstep(.70, .86, on(vRest * 95. + vec3(0., -uTime * .35, 0.)) * .6 + on(vRest * 31. + uTime * .25) * .5) * smoothstep(.5, .75, on(vRest * 7. + 3.)) * 2.4;', gear: 'totalEmissiveRadiance += EMBER * char * smoothstep(.70, .86, on(vRest * 95. + vec3(0., -uTime * .35, 0.)) * .6 + on(vRest * 31. + uTime * .25) * .5) * smoothstep(.5, .75, on(vRest * 7. + 3.)) * 2.4;',
   // the hem smoulders back from its edge
-  cloth: 'if (uHeat > 0.) totalEmissiveRadiance += EMBER * uHeat * smoothstep(-.022, -.002, burn) * (2.2 + 4. * on(vRest * 40. + uTime * .7));',
+  cloth: 'if (uHeat > 0.) totalEmissiveRadiance += EMBER * uHeat * smoothstep(-.022, -.002, burn) * smoothstep(.42, .66, on(vRest * 6.5 + vec3(uTime * .05))) * (1.2 + 3.2 * on(vRest * 40. + uTime * .7));',
   // fx: x inside, y nearness to the lip, z nearness to a crack (outside only), w broken faces. While he is whole the inside stays black and only the broken edge draws a hairline when he winds up
   bell: `float fl = .74 + .26 * on(vec3(vRest.xy * 9., uTime * 2.3)) + .3 * (on(vec3(vRest.zy * 21., uTime * 4.1)) - .5);
-  float wind = smoothstep(.22, 1., uGlow); totalEmissiveRadiance += EMBER * fl * (vFx.w * vFx.w * wind * wind * 2.6 + vFx.w * uHeat * (1.4 + 6. * uGlow));
-  if (uHeat > 0.) { totalEmissiveRadiance += (EMBER + vec3(0., .10, .02) * uGlow) * vFx.x * uHeat * fl * mix(.10, 1., vFx.y * vFx.y) * (1.1 + 6.5 * uGlow);
+  float wind = smoothstep(.22, 1., uGlow); totalEmissiveRadiance += EMBER * fl * (vFx.w * vFx.w * wind * wind * 2.6 + vFx.w * uHeat * (.35 + .65 * vFx.y) * (.8 + 6. * uGlow * uGlow));
+  if (uHeat > 0.) { float bed = on(vRest * 34.) * .6 + on(vRest * 88. - vec3(0., uTime * .22, 0.)) * .4, rim = vFx.y * vFx.y; totalEmissiveRadiance += (EMBER + vec3(0., .16, .035) * rim * (.35 + uGlow)) * vFx.x * uHeat * fl * mix(.05, 1., rim) * mix(.10, 1.25, smoothstep(.22, .72, bed)) * (.75 + 6.5 * uGlow * uGlow + 1.6 * uGlow);
     float ve = 1. - abs(on(vRest * 27.) * 2. - 1.), v2 = 1. - abs(on(vRest * 61. + 7.) * 2. - 1.), nz = vFx.z; totalEmissiveRadiance += EMBER * uHeat * (smoothstep(.0, .06, max(ve, v2 * .985) - (1.30 - .42 * nz)) * (.9 + 3.6 * uGlow) + pow(nz, 5.) * .10 * (.4 + uGlow)) * step(.02, nz) * fl; }`,
 };
 
@@ -110,6 +110,7 @@ export async function loadOrmund(lib: ClipLibrary, onProgress?: (k: number) => v
     }
 
     // ---- state
+    const T = { qs: new Quaternion(), qh: new Quaternion(), qt: new Quaternion(), qw: new Quaternion(), dq: new Quaternion(), tm: new Quaternion(), inv: new Quaternion(), qy: new Quaternion(), wp: new Vector3(), nv: new Vector3(), na: new Vector3(), a0: new Vector3() };
     const st = { glow: 0, glowV: 0, glowT: 0, heat: 0, heatT: 0, heatRate: 1, phase: 1 as 1 | 2, toll: 0, tollT: 9, tollK: 0, flash: 0, time: 0, dirty: true };
     let cloths: Cloth[] = [], strands: Strand[] = [], caps: Cap[] = [], capDef: { a: number; b: number; r: number }[] = []; let rig: Rig | null = null;
     const r = new Vector3(), rv = new Vector3(), yr = new Vector3(), yrv = new Vector3(), pPiv = new Vector3(), pVel = new Vector3(), acc = new Vector3(), qPrev = new Quaternion(), qBell = new Quaternion(), pBell = new Vector3(), qYoke = new Quaternion(), pYoke = new Vector3(), lastPos = new Vector3(), glowP = new Vector3(0, 1.6, 0.1);
@@ -138,15 +139,15 @@ export async function loadOrmund(lib: ClipLibrary, onProgress?: (k: number) => v
       const g = a.anim.rig, S = a.scale; if (rig !== g) setup(g, S); st.time += dt; const jump = lastPos.distanceTo(a.pos); lastPos.copy(a.pos); const snap = st.dirty || jump > 2; joints(g);
       // ---- bell and yoke
       const cs = Math.cos(a.yaw), sn = Math.sin(a.yaw); _q2.setFromAxisAngle(Y, a.yaw); const world = (p: Vector3) => { const x = p.x * S, z = p.z * S; return p.set(a.pos.x + x * cs + z * sn, a.pos.y + p.y * S, a.pos.z - x * sn + z * cs); };
-      const qs = turned(g, iS3, new Quaternion()), qh = turned(g, iHead, new Quaternion()), qt = qs.clone().slerp(qh, 0.42), qw = _q2.clone().multiply(qt); carried(g, iS3, PIV, pBell); const wp = world(_e.copy(pBell)).clone();
+      const qs = turned(g, iS3, T.qs), qh = turned(g, iHead, T.qh), qt = T.qt.copy(qs).slerp(qh, 0.42), qw = T.qw.copy(_q2).multiply(qt); carried(g, iS3, PIV, pBell); const wp = world(T.wp.copy(pBell));
       if (snap || dt <= 0) { if (snap) { r.set(0, 0, 0); rv.set(0, 0, 0); yr.set(0, 0, 0); yrv.set(0, 0, 0); pVel.set(0, 0, 0); acc.set(0, 0, 0); } }
       else {
-        const nv = wp.clone().sub(pPiv).divideScalar(dt); const na = nv.clone().sub(pVel).divideScalar(dt).clampLength(0, 60); acc.lerp(na, 1 - Math.exp(-28 * dt)); pVel.copy(nv);
-        const dq = qw.clone().multiply(qPrev.clone().invert()); if (dq.w < 0) dq.set(-dq.x, -dq.y, -dq.z, -dq.w); const ang = 2 * Math.acos(Math.min(1, dq.w)), k = ang > 1e-5 ? ang / Math.sin(ang / 2) : 2; _d.set(dq.x * k, dq.y * k, dq.z * k); r.addScaledVector(_d, -0.42); yr.addScaledVector(_d, -0.16);
+        const nv = T.nv.copy(wp).sub(pPiv).divideScalar(dt), na = T.na.copy(nv).sub(pVel).divideScalar(dt).clampLength(0, 60); acc.lerp(na, 1 - Math.exp(-28 * dt)); pVel.copy(nv);
+        const dq = T.dq.copy(qw).multiply(qPrev.invert()); if (dq.w < 0) dq.set(-dq.x, -dq.y, -dq.z, -dq.w); const ang = 2 * Math.acos(Math.min(1, dq.w)), k = ang > 1e-5 ? ang / Math.sin(ang / 2) : 2; _d.set(dq.x * k, dq.y * k, dq.z * k); r.addScaledVector(_d, -0.42); yr.addScaledVector(_d, -0.16);
         st.tollT += dt; if (st.tollT < 3) { const e = st.tollK * Math.exp(-st.tollT * 1.6); rv.z += Math.cos(st.tollT * 61) * e * 70 * dt; rv.x += Math.sin(st.tollT * 53) * e * 40 * dt; }
         lag(r, rv, dt, 9.5, 0.2, 0.17, acc, 0.0042); lag(yr, yrv, dt, 15, 0.3, 0.05, acc, 0.0009);
       }
-      pPiv.copy(wp); qPrev.copy(qw); const toModel = _q2.clone().invert(); const small = (x: Vector3, o: Quaternion) => { const l = x.length(); return l < 1e-6 ? o.identity() : o.setFromAxisAngle(_d.copy(x).divideScalar(l).applyQuaternion(toModel), l); };
+      pPiv.copy(wp); qPrev.copy(qw); const toModel = T.tm.copy(_q2).invert(); const small = (x: Vector3, o: Quaternion) => { const l = x.length(); return l < 1e-6 ? o.identity() : o.setFromAxisAngle(_d.copy(x).divideScalar(l).applyQuaternion(toModel), l); };
       small(r, qBell).multiply(qt); bellB.position.copy(pBell); bellB.quaternion.copy(qBell); small(yr, qYoke).multiply(qs); carried(g, iS3, YPIV, pYoke); yokeB.position.copy(pYoke); yokeB.quaternion.copy(qYoke);
       world(glowP.set(0.01, 0.2, 0.12).applyQuaternion(qBell).add(pBell));
       // ---- cloth and chains
@@ -158,9 +159,9 @@ export async function loadOrmund(lib: ClipLibrary, onProgress?: (k: number) => v
     };
     const anchorNow = new Vector3();
     const swing = (dt: number, a: Actor, S: number, snap: boolean, world: (p: Vector3) => Vector3) => {
-      const inv = new Quaternion().setFromAxisAngle(Y, -a.yaw), qy = new Quaternion().setFromAxisAngle(Y, a.yaw).multiply(qYoke); const m = clamp(Math.ceil(dt * 180 - 0.01), 1, 9), h = dt / m;
+      const inv = T.inv.setFromAxisAngle(Y, -a.yaw), qy = T.qy.setFromAxisAngle(Y, a.yaw).multiply(qYoke); const m = clamp(Math.ceil(dt * 180 - 0.01), 1, 9), h = dt / m;
       for (const s of strands) {
-        const at = (i: number, o: Vector3) => world(o.copy(s.rest[i]).sub(YPIV).applyQuaternion(qYoke).add(pYoke)); if (snap) { s.x.forEach((x, i) => { at(i, x); s.v[i].set(0, 0, 0); }); s.free = false; s.freeT = 0; } at(0, anchorNow); const a0 = s.x[0].clone(); if (s.free) s.freeT += dt;
+        const at = (i: number, o: Vector3) => world(o.copy(s.rest[i]).sub(YPIV).applyQuaternion(qYoke).add(pYoke)); if (snap) { s.x.forEach((x, i) => { at(i, x); s.v[i].set(0, 0, 0); }); s.free = false; s.freeT = 0; } at(0, anchorNow); const a0 = T.a0.copy(s.x[0]); if (s.free) s.freeT += dt;
         for (let k = 1; k <= m && dt > 0; k++) {
           const u = k / m; for (let i = 0; i < s.n; i++) { s.p[i].copy(s.x[i]); if (i === 0 && !s.free) { s.x[0].lerpVectors(a0, anchorNow, u); continue; } s.v[i].multiplyScalar(Math.exp(-(s.free ? 0.9 : 0.55) * h)); s.v[i].y -= 9.8 * h; s.x[i].addScaledVector(s.v[i], h); }
           for (let it = 0; it < 6; it++) {
@@ -178,7 +179,7 @@ export async function loadOrmund(lib: ClipLibrary, onProgress?: (k: number) => v
     const model: OrmundModel = {
       root, bones, meshes, tweak: ormundTweak, update, heat: 0, glowPos: (o = new Vector3()) => o.copy(glowP), settle: () => { st.dirty = true; },
       dissolve: k => { fx.ash.value = clapFx.ash.value = clamp01(k); for (const m of meshes) m.visible = k < 1; }, flash: k => { st.flash = Math.max(st.flash, k); }, glow: k => { st.glowT = clamp01(k); },
-      phase: (p, seconds) => { st.phase = p; st.heatT = p === 2 ? 1 : 0; st.heatRate = seconds > 0 ? 1 / seconds : 1e6; if (seconds <= 0) st.heat = st.heatT; for (const s of strands) { const want = p === 2 && SHED.includes(s.d.name); if (want && !s.free) { s.free = true; s.freeT = 0; } else if (!want && s.free) { s.free = false; st.dirty = true; } } },
+      phase: (p, seconds) => { st.phase = p; if (p === 1 && seconds <= 0) st.dirty = true; st.heatT = p === 2 ? 1 : 0; st.heatRate = seconds > 0 ? 1 / seconds : 1e6; if (seconds <= 0) st.heat = st.heatT; for (const s of strands) { const want = p === 2 && SHED.includes(s.d.name); if (want && !s.free) { s.free = true; s.freeT = 0; } else if (!want && s.free) { s.free = false; st.dirty = true; } } },
       toll: k => { st.tollK = Math.max(k, st.tollK * Math.exp(-st.tollT * 2.2)); st.tollT = 0; rv.z += 0.9 * k * (r.z >= 0 ? -1 : 1); rv.x -= 0.5 * k; },
       dispose: () => own.forEach(m => m.dispose()),
     };

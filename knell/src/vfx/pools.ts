@@ -29,7 +29,7 @@ uniform float uT; uniform sampler2D tN;
 /** share of sun, sky and lamp light reaching a spot, read from the haze volume around it */
 vec3 lightAt( vec2 uv, float z ) { vec4 a = kFogRaw( uv, max( z - 1.4, 0.05 ) ), b = kFogRaw( uv, z + 1.4 ); return clamp( ( b.xyz - a.xyz ) / max( a.w - b.w, 2e-4 ), vec3( 0.0 ), vec3( 1.2, 1.2, 9.0 ) ); }
 /** flame colour by heat 0..1; the only hot colour in the game */
-vec3 fire( float h ) { return mix( vec3( 0.35, 0.02, 0.0 ), vec3( 1.0, 0.105, 0.012 ), smoothstep( 0.0, 0.5, h ) ) * ( 0.25 + 2.2 * h ) + vec3( 1.0, 0.45, 0.16 ) * pow( h, 4.0 ) * 3.0; }
+vec3 fire( float h ) { return min( h * 9.0, 1.0 ) * mix( vec3( 0.35, 0.02, 0.0 ), vec3( 1.0, 0.105, 0.012 ), smoothstep( 0.0, 0.5, h ) ) * ( 0.25 + 2.2 * h ) + vec3( 1.0, 0.45, 0.16 ) * pow( max( h, 0.0 ), 4.0 ) * 3.0; }
 `;
 const FRAG = HEAD + /* glsl */`
 uniform sampler2D kDepth;
@@ -65,23 +65,24 @@ void main() {
   vec4 mv = viewMatrix * vec4( p, 1.0 ); float z = - mv.z; if ( z < 0.12 ) return; vec2 q = position.xy; vQ = q; float al = 1.0, px = s * projectionMatrix[1][1] * K_VIEW.y * 0.5 / z;
   if ( kind > 2.5 && px < 0.9 ) { al = px / 0.9; s *= 0.9 / px; }
   if ( kind > 2.5 && kind < 4.5 ) { vec2 w = ( viewMatrix * vec4( v, 0.0 ) ).xy; float l = length( w ); vec2 ax = l > 1e-3 ? w / l : vec2( 0.0, 1.0 ); mv.xy += ax * q.y * s * ( 1.0 + a4.z * l ) + vec2( - ax.y, ax.x ) * q.x * s; }
-  else if ( kind > 0.5 && kind < 1.5 ) mv.xy += vec2( q.x + 0.25 * sin( t * 9.0 + sd * 30.0 ) * ( q.y + 1.0 ) * 0.5, q.y * 1.7 + 0.7 ) * s;
+  else if ( kind > 0.5 && kind < 1.5 ) { float as = a4.z > 0.0 ? a4.z : 1.7, u = q.y * 0.5 + 0.5; mv.xy += vec2( q.x + ( 0.35 * sin( t * 7.0 + sd * 30.0 ) + ( sd - 0.5 ) * 0.7 ) * u * u, u * 2.0 * as - 0.18 ) * s; s = as; }
   else { float an = sd * 6.2832 + ( kind < 0.5 ? a4.z * t : kind < 6.5 ? t * ( sd * 18.0 - 9.0 ) : 0.0 ); vec2 cs = vec2( cos( an ), sin( an ) ); vec2 o = q; if ( kind > 4.5 && kind < 6.5 ) o.x *= 0.25 + 0.75 * abs( sin( t * ( 5.0 + sd * 9.0 ) + sd * 20.0 ) ); mv.xy += vec2( o.x * cs.x - o.y * cs.y, o.x * cs.y + o.y * cs.x ) * s; }
-  gl_Position = projectionMatrix * mv; vec4 c = projectionMatrix * viewMatrix * vec4( p, 1.0 ); vec2 uv = c.xy / c.w * 0.5 + 0.5; vec3 dir = normalize( p - cameraPosition ); vec4 f = kFogRaw( uv, z ); vF = vec4( kInscatter( dir, f.xyz ), f.w ); vec3 li = lightAt( uv, z ); vL = kInscatter( dir, li ); vS = K_SUNCOL * li.x * 0.16 + kAmb( dir ) * li.y + K_LOC.rgb * li.z;
+  gl_Position = projectionMatrix * mv; vec4 c = projectionMatrix * viewMatrix * vec4( p, 1.0 ); vec2 uv = c.xy / c.w * 0.5 + 0.5; vec3 dir = normalize( p - cameraPosition ); vec4 f = kFogRaw( uv, z ); vF = vec4( kInscatter( dir, f.xyz ), f.w ); vec3 li = lightAt( uv, z ); if ( kind < 0.5 ) li.z *= 0.35; vL = kInscatter( dir, li ); vS = K_SUNCOL * li.x * 0.16 + kAmb( dir ) * li.y + K_LOC.rgb * li.z;
   vC = vec4( a3.rgb, a3.a * al ); vM = vec4( k, sd, z, s );
 }`;
 const PF = /* glsl */`
 varying vec2 vQ; varying vec4 vC, vF, vM; varying vec3 vL, vS; varying float vK;
 void main() {
-  float k = vM.x, sd = vM.y, z = vM.z, r = length( vQ ), a = 0.0; vec3 c = vec3( 0.0 ); if ( r > 1.0 ) discard;
+  float k = vM.x, sd = vM.y, z = vM.z, r = length( vQ ), a = 0.0; vec3 c = vec3( 0.0 ); if ( r > 1.0 && ( vK < 0.5 || vK > 1.5 ) ) discard;
   float back = lin( textureLod( kDepth, scr(), 0.0 ).r ) - z, near = smoothstep( 0.25, 1.1, z );
   if ( vK < 0.5 ) { // smoke, dust, mist: lit like the haze itself
     vec4 n = texture( tN, vQ * 0.17 + vec2( sd * 7.0, sd * 3.0 - uT * 0.012 ) ); float d = ( 1.0 - r ) * 1.5 + ( n.r - 0.5 ) * 1.5 + ( n.g - 0.5 ) * 0.5 - 0.15 - k * k * 0.8; d = smoothstep( 0.0, 0.85, d ); a = d * vC.a * smoothstep( 0.0, 0.05, k ) * ( 1.0 - smoothstep( 0.45, 1.0, k ) ) * clamp( back / ( vM.w * 0.6 + 0.02 ), 0.0, 1.0 ) * near;
     vec3 N = normalize( vec3( vQ + ( n.rg - 0.5 ) * 1.1, 0.55 ) ), L = ( viewMatrix * vec4( K_SUN, 0.0 ) ).xyz; float sh = 0.86 + 0.34 * dot( N, L ) * ( 1.0 - 0.5 * d ) + 0.16 * N.y; c = vC.rgb * ( vL * 0.8 + vS * 0.45 ) * sh;
     c = c * vF.a + vF.rgb; c *= a;
-  } else if ( vK < 1.5 ) { // flame
-    float n = texture( tN, vec2( vQ.x * 0.16 + sd * 5.0, vQ.y * 0.13 - uT * 0.75 + sd * 3.0 ) ).r, m = texture( tN, vec2( vQ.x * 0.3 - sd * 2.0, vQ.y * 0.22 - uT * 1.25 ) ).g; float up = vQ.y * 0.5 + 0.5; float h = 1.0 - pow( abs( vQ.x ) * ( 1.05 + up * 1.1 ), 1.5 ) - up * 0.55 + ( n - 0.5 ) * 1.5 + ( m - 0.5 ) * 0.7 - k * 0.75; h *= smoothstep( 1.0, 0.75, r );
-    a = smoothstep( 0.05, 0.4, h ) * clamp( back / 0.12, 0.0, 1.0 ) * near * vC.a; c = fire( clamp( h * 0.9, 0.0, 1.0 ) * ( 1.0 - k * 0.5 ) ) * vC.rgb * a * vF.a; a *= 0.45;
+  } else if ( vK < 1.5 ) { // flame: a rounded foot that fades into the glowing ground, a belly, a torn tip
+    float up = vQ.y * 0.5 + 0.5, n = texture( tN, vec2( vQ.x * 0.13 + sd * 5.0, vQ.y * 0.10 * vM.w - uT * 0.62 + sd * 3.0 ) ).r, m = texture( tN, vec2( vQ.x * 0.24 - sd * 2.0, vQ.y * 0.17 - uT * 1.05 + sd ) ).g; float w = 1.7 * pow( up + 0.04, 0.42 ) * pow( 1.0 - up, 0.8 );
+    float h = ( 1.0 - abs( vQ.x + ( n - 0.5 ) * 0.7 * up ) / max( w, 0.02 ) ) * 1.05 + ( n - 0.5 ) * ( 0.5 + 1.5 * up ) + ( m - 0.5 ) * 0.7 - up * 0.2 - k * 0.65 - ( 1.0 - smoothstep( 0.0, 0.14, k ) ) * 0.7; h *= smoothstep( 1.0, 0.8, abs( vQ.x ) );
+    a = smoothstep( 0.04, 0.5, h ) * smoothstep( 0.0, 0.24, up ) * clamp( back / 0.1, 0.0, 1.0 ) * near * vC.a; c = fire( clamp( h * 1.05 - up * 0.12, 0.0, 1.0 ) * ( 1.0 - k * 0.45 ) ) * vC.rgb * a * vF.a; a *= 0.45;
   } else if ( vK < 2.5 ) { float g = 1.0 - r; g = g * g * ( 0.4 + 0.6 * g * g ); c = vC.rgb * g * vC.a * ( 1.0 - k ) * ( 1.0 - k ) * vF.a * clamp( back / 0.2 + 0.4, 0.0, 1.0 ) * near; }
   else if ( vK < 3.5 ) { // liquid: near black with a wet edge
     float w = 1.0 - smoothstep( 0.55, 1.0, r ); a = w * vC.a * ( 1.0 - smoothstep( 0.7, 1.0, k ) ); float g = smoothstep( 0.35, 0.0, length( vQ - vec2( 0.3, 0.35 ) ) ); c = ( vC.rgb * ( vS * 0.8 + 0.02 ) + ( vS * 0.55 + vL * 0.25 ) * g ) * vF.a + vF.rgb; c *= a; }
@@ -91,7 +92,7 @@ void main() {
   else { float g = exp( - r * r * 5.0 ) - 0.0067; c = vC.rgb * g * vC.a * smoothstep( 0.9, 2.4, z ) * smoothstep( 0.0, 0.12, k ) * ( 1.0 - smoothstep( 0.72, 1.0, k ) ) * vF.a; }
   gl_FragColor = vec4( c, a );
 }`;
-export interface Spec { n?: number; at: Vector3; /** seconds from now */ wait?: number; /** births spread over this many seconds */ over?: number; /** main direction (unit) and cone 0..2 */ dir?: Vector3; cone?: number; v?: [number, number]; up?: number; /** random offset of the start */ r?: number; ry?: number; life: [number, number]; s0: [number, number]; s1?: [number, number]; g?: number; drag?: number; c: [number, number, number]; a?: number; /** stretch, spin, or 1 to be drawn to the player */ x?: number; gy?: number }
+export interface Spec { n?: number; at: Vector3; /** seconds from now */ wait?: number; /** births spread over this many seconds */ over?: number; /** main direction (unit) and cone 0..2 */ dir?: Vector3; cone?: number; v?: [number, number]; up?: number; /** random offset of the start */ r?: number; ry?: number; life: [number, number]; s0: [number, number]; s1?: [number, number]; g?: number; drag?: number; c: [number, number, number]; a?: number; /** stretch, spin, or 1 to be drawn to the player */ x?: number; /** flames: height over width, varied by half */ tall?: number; gy?: number }
 export class Particles {
   soft: Ring; hard: Ring; to = { value: new Vector3() }; private rnd = Math.random; scale = 1;
   constructor(soft: number, hard: number) { const m = mat('particles', PV, PF, { uTo: this.to }); this.soft = new Ring(soft, 5, QUAD, m, 20); this.hard = new Ring(hard, 5, QUAD, m, 30); }
@@ -101,7 +102,7 @@ export class Particles {
   spray(kind: P, o: Spec) {
     const R = this.rnd, n = Math.max(1, Math.round((o.n ?? 1) * (kind === P.Puff || kind === P.Flame || kind === P.Glow ? 1 : this.scale))), v = o.v ?? [0, 0], c = o.cone ?? 1, r = o.r ?? 0, s1 = o.s1 ?? o.s0;
     for (let i = 0; i < n; i++) { let x = R() * 2 - 1, y = R() * 2 - 1, z = R() * 2 - 1; const l = Math.hypot(x, y, z) || 1; x = (x / l) * c + (o.dir?.x ?? 0); y = (y / l) * c + (o.dir?.y ?? 0); z = (z / l) * c + (o.dir?.z ?? 0); const m = Math.hypot(x, y, z) || 1, V = (v[0] + (v[1] - v[0]) * R()) / m, S = R(), L = o.life[0] + (o.life[1] - o.life[0]) * R(), A = R() * 6.283, q = r * Math.sqrt(R());
-      this.one(kind, o.at.x + Math.cos(A) * q, o.at.y + (R() * 2 - 1) * (o.ry ?? r), o.at.z + Math.sin(A) * q, x * V, y * V + (o.up ?? 0), z * V, (o.wait ?? 0) + (o.over ?? 0) * R(), L, o.s0[0] + (o.s0[1] - o.s0[0]) * S, s1[0] + (s1[1] - s1[0]) * S, o.g ?? 0, o.drag ?? 1, o.c[0], o.c[1], o.c[2], o.a ?? 1, o.x ?? 0, o.gy ?? -1e3); }
+      this.one(kind, o.at.x + Math.cos(A) * q, o.at.y + (R() * 2 - 1) * (o.ry ?? r), o.at.z + Math.sin(A) * q, x * V, y * V + (o.up ?? 0), z * V, (o.wait ?? 0) + (o.over ?? 0) * R(), L, o.s0[0] + (o.s0[1] - o.s0[0]) * S, s1[0] + (s1[1] - s1[0]) * S, o.g ?? 0, o.drag ?? 1, o.c[0], o.c[1], o.c[2], o.a ?? 1, o.tall ? o.tall * (0.55 + 0.9 * R() * R()) : o.x ?? 0, o.gy ?? -1e3); }
   }
   flush() { this.soft.flush(); this.hard.flush(); } clear() { this.soft.clear(); this.hard.clear(); }
 }

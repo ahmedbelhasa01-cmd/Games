@@ -35,11 +35,13 @@ def inst(name):
             if abs(r['m'] - r['nom'] - off) > .95: r['m'] = r['nom'] + off + float(np.median([q['m'] - q['nom'] - off for q in R]))
         json.dump(R, open(p, 'w'))
     _I[name] = json.load(open(p)); return _I[name]
-_rr = {}
+_rr = {}; _pc = {}
 def note(name, m, dur, vel=.6, rng=None):
     """one note, about `dur` seconds long before its release; returns (samples, seconds of attack in front of the beat)"""
     I = inst(name); d = min(abs(r['m'] - m) for r in I); C = [r for r in I if abs(r['m'] - m) < d + .6]; ls = sorted({r['v'] for r in C}); lay = ls[min(len(ls) - 1, int(vel * len(ls)))]; C = [r for r in C if r['v'] == lay]; k = (name, m, lay); _rr[k] = _rr.get(k, -1) + 1; r = C[_rr[k] % len(C)]; used.add(r['f'])
-    x = read(r['f'], False); q = 2 ** ((m - r['m']) / 12); x = speed(x, r=q) * db(-20 - r['lv']); a = r['a'] / q
+    q = 2 ** ((m - r['m']) / 12); a = r['a'] / q; need = 3.6 if name in SHORT else dur + a + 1.2; k = (r['f'], round(q, 5), round(need, 1))
+    if k not in _pc: x = read(r['f'], False); _pc[k] = (speed(x[:S(need * q) + 64], r=q) * db(-20 - r['lv'])).astype('float32')
+    x = _pc[k].astype('float64')
     if name in SHORT: return fade(x[:S(max(dur, .5))], .001, .12), a
     n = S(dur + a)
     if len(x) < n + S(.5):  # hold: dissolve the middle of the tone into itself

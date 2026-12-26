@@ -2,7 +2,7 @@
 r ambient occlusion (baked later), g height above the local floor / 2.55 m, b random per piece, a 1 on faces and 0 deep in the joints."""
 import math, numpy as np
 from dims import vnoise, fbm, sm
-TILE = dict(ashlar=3.0, flag=3.0, rock=2.5, wood=1.0, iron=1.0, bronze=1.0, bone=0.8, crust=1.6, silt=3.0, weed=1.0, bonewall=2.0, cliff=2.5)
+TILE = dict(ashlar=3.0, flag=3.0, rock=2.5, wood=1.0, iron=1.0, bronze=1.0, bone=0.8, crust=1.6, silt=3.0, weed=1.0, bonewall=2.0, cliff=2.5, ironh=1.0, bronzeh=1.0)
 def rng(seed): return np.random.default_rng(abs(int(seed)) + (100003 if seed < 0 else 0))    # seeds derived from coordinates may be negative
 def nrm(v): v = np.asarray(v, float); return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 def rotY(a): c, s = math.cos(a), math.sin(a); return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
@@ -18,7 +18,7 @@ class Buf:
     def get(s): return np.concatenate(s.P), nrm(np.concatenate(s.N)), np.concatenate(s.U), np.concatenate(s.C), np.concatenate(s.F)
 class World:
     """one buffer per (area, material); C holds (random, face) and the baker fills the rest"""
-    def __init__(s, seed=1): s.b = {}; s.r = rng(seed); s.hx = {}; s.area = 'A'; s.proxy = Buf(); s.inst = {}; s.cs = {}; s.course = False
+    def __init__(s, seed=1): s.b = {}; s.r = rng(seed); s.hx = {}; s.area = 'A'; s.proxy = Buf(); s.inst = {}; s.cs = {}; s.course = False; s.losses = []; s.col = []
     def buf(s, mat, area=None):
         mat = mat + '*' if mat in ('ashlar', 'rock') and not s.course else mat
         return s.b.setdefault((area or s.area, mat), Buf())
@@ -38,6 +38,8 @@ class World:
         if chip: hit = s.r.random(8) < chip; ww[hit] *= s.r.uniform(2, 5, hit.sum()); ww = np.minimum(ww, min(h) * 0.8)
         s.hexa(K + np.asarray(c, float), flags, ww, mat + '*' if mat in ('ashlar', 'rock') else mat, area, rnd)
     def flush(s):
+        s.course = True; s._flush(); s.course = False
+    def _flush(s):
         ax = [1, 2, 4]
         for (area, mat, fl), L in s.hx.items():
             K = np.stack([l[0] for l in L]); W = np.stack([l[1] for l in L])[..., None]; rn = np.array([l[2] for l in L]); m = len(L); til = TILE.get(mat.strip('*'), 2.0); fi = [f for f in range(6) if fl[f]]
@@ -168,9 +170,19 @@ def moulding(ro, dep, kind='rich'):
     f = np.array(f); return np.concatenate([f, f[::-1] * [1, -1]])
 def noise1(x, s=0): return float(fbm(np.array([x]), np.array([s * 7.31 + 0.5]), 3, 40 + s)[0])
 def ruin(points, amp=0.35, seed=0):
-    """ragged top profile through (s, y) points"""
-    xs = [p[0] for p in points]; ys = [p[1] for p in points]
-    return lambda x: float(np.interp(x, xs, ys)) + amp * (noise1(x * 0.9, seed) * 1.4 + 0.5 * noise1(x * 2.7, seed + 9))
+    """top profile through (s, y) points. Masonry does not fail as a stair: it keeps long level runs and loses whole pieces, so the line is cut into runs of very different length with abrupt drops and a few deep bites"""
+    xs = [p[0] for p in points]; ys = [p[1] for p in points]; smooth_ = lambda x: float(np.interp(x, xs, ys)) + amp * (noise1(x * 0.9, seed) * 1.4 + 0.5 * noise1(x * 2.7, seed + 9))
+    if amp <= .21: return smooth_
+    r = rng(seed * 13 + 900); cut = [xs[0] - 1.0]
+    while cut[-1] < xs[-1] + 1: cut.append(cut[-1] + r.choice([.8, 1.5, 2.6, 3.9]) * r.uniform(.8, 1.2))
+    lv = [float(np.interp((u + v) / 2, xs, ys)) + r.normal(0, amp * .75) for u, v in zip(cut[:-1], cut[1:])]; sl = r.normal(0, .07, len(lv)); bt = []
+    x = xs[0] + r.uniform(1, 4)
+    while x < xs[-1] - .5: bt.append((x, r.uniform(.45, 1.15), amp * r.uniform(1.2, 3.4), r.uniform(-.6, .6))); x += r.uniform(3.2, 7.5)
+    def top(x):
+        i = int(np.clip(np.searchsorted(cut, x) - 1, 0, len(lv) - 1)); y = lv[i] + sl[i] * (x - (cut[i] + cut[i + 1]) / 2) + .10 * noise1(x * 2.3, seed + 4)
+        for (c, w, dp, sk) in bt: u = (x - c) / w; y -= dp * max(0.0, 1 - abs(u + sk * (1 - abs(u))) ** 1.6) if abs(u) < 1 else 0
+        return y
+    top.ragged = True; return top
 def arch(W, c, ax, half, spring, apex, th, ro=0.36, kind='mid', joint=0.33, keep=None, area=None, mat='ashlar', jamb=None, jit=0.005, jkeep=None):
     """moulded ring in a wall. c = (x, z) centre, ax = unit (x,z) along the wall. jamb: y of the floor for matching jambs. keep(t) t 0..1 round the arch"""
     P, N = arch_pts(half, spring, apex, 26); ax = np.asarray(ax, float); c = np.asarray(c, float); pr = moulding(ro, th, kind); to = lambda q: np.stack([c[0] + ax[0] * q[:, 0], q[:, 1], c[1] + ax[1] * q[:, 0]], -1); dirv = lambda q: np.stack([ax[0] * q[:, 0], q[:, 1], ax[1] * q[:, 0]], -1); mid = len(P) // 2
@@ -211,6 +223,22 @@ def wall(W, p0, p1, y0, top, th=0.9, openings=(), seed=0, course=(0.27, 0.40), l
                     if (ya + yb) / 2 > top(m) + r.normal(0, 0.05) or (holes and holes(m, (ya + yb) / 2)): continue
                     row.append((x, y))
             lay[fc].append(sorted(row))
+    # a stone stays only if most of it, and its middle, rests on the course below or on an arch ring
+    for j in range(1, len(ys) - 1):
+        ring = []
+        for o in openings:
+            ya, yb = ys[j - 1], ys[j]; ym = (ya + yb) / 2
+            if o.get('ring', 0) > 0 and o['spring'] - .1 < ym and ya < o['apex'] + o['ring']: hw = max(arch_half_at(o['half'], o['spring'], o['apex'], ym), 0) + o['ring'] * 1.1; lo, hi = o.get('carry', (-9, 9)); ring.append((o['s'] + max(-hw, lo), o['s'] + min(hw, hi)))
+        for fc in (0, 1):
+            keep = []
+            for (x, y) in lay[fc][j]:
+                iv = sorted([(max(x, a), min(y, b)) for a, b in lay[0][j - 1] + lay[1][j - 1] + ring if min(y, b) > max(x, a)]); got = 0; c = x; m = (x + y) / 2; mid = False
+                for a, b in iv: mid = mid or a - .04 <= m <= b + .04; got += max(0, b - max(a, c)); c = max(c, b)
+                if got > .62 * (y - x) and mid: keep.append((x, y))
+            lay[fc][j] = keep
+    if getattr(top, 'ragged', False):                                                  # where the crest has been lost, the stones lie at the foot
+        q_ = np.arange(.3, L - .2, .45); t_ = np.array([top(v) for v in q_])
+        for i, v in enumerate(q_): dr = t_[max(0, i - 6):i + 7].max() - t_[i]; (W.losses.append((W.area, p0[0] + d[0] * v, p0[1] + d[1] * v, nx[0] * th / 2, nx[1] * th / 2, dr, faces)) if dr > .55 else None)
     def covered(row, a, b):
         c = a
         for (x, y) in row:
@@ -236,21 +264,32 @@ def wall(W, p0, p1, y0, top, th=0.9, openings=(), seed=0, course=(0.27, 0.40), l
                     if i & 4: z_ += r.normal(0, 0.004)
                     K.append((s_, y_, z_))
                 K = np.array(K)
-                if loose and r.random() < 0.6: c = K.mean(0); K = (K - c) @ (rotY(r.normal(0, 0.07)) @ rotX(r.normal(0, 0.035)) @ rotZ(r.normal(0, 0.03))).T + c; K[:, 1] += 0.01
+                if up and .3 < b - a < 1.0 and r.random() < .16: g = r.choice([-1, 1]) * r.uniform(.08, .24); c = np.array([a if g > 0 else b, ya, half * .5]); K = (K - c) @ (rotY(r.normal(0, .12)) @ rotX(r.normal(0, .05)) @ rotZ(g * .8)).T + c - [0, .015, 0]
+                elif loose and r.random() < 0.6: c = K.mean(0); K = (K - c) @ (rotY(r.normal(0, 0.07)) @ rotX(r.normal(0, 0.035)) @ rotZ(r.normal(0, 0.03))).T + c; K[:, 1] += 0.01
                 w = r.uniform(0.009, 0.020, 8) * wmul; hit = r.random(8) < (0.42 if edge else chip); w[hit] *= r.uniform(2.0, 5.5, hit.sum()); w = np.minimum(w, 0.13); q = np.stack([p0[0] + d[0] * K[:, 0] + n[0] * K[:, 2], K[:, 1], p0[1] + d[1] * K[:, 0] + n[1] * K[:, 2]], -1); fl = [la, lb, dn, up, False, fr]
                 if np.dot(np.cross(q[1] - q[0], q[2] - q[0]), q[4] - q[0]) < 0: o = [1, 0, 3, 2, 5, 4, 7, 6]; q = q[o]; w = w[o]; fl = [lb, la, dn, up, False, fr]
                 W.hexa(q, fl, w, mat, area)
-    # light-tight middle a hand's breadth inside the faces: shadow caster, and what one sees through an open joint
+    # solid dark middle a hand's breadth inside the faces: what one sees through an open joint, and what throws the wall's shadow
     if proxy:
+        live = {}; near = lambda v: any(abs(v - (o['s'] + k * q_)) < .5 for o in openings for q_ in (o['half'],) for k in (-1, 1)) or v < .5 or v > L - .5
         for j in range(len(ys) - 1):
-            for fc in (0, 1):
-                runs = []
-                for (x, y) in lay[fc][j]:
-                    if runs and x - runs[-1][1] < 0.02: runs[-1][1] = y
-                    else: runs.append([x, y])
-                for (x, y) in runs:
-                    if y - x < 0.09: continue
-                    hi = ys[j + 1] - (0.05 if not covered(lay[fc][j + 1] if j + 1 < len(lay[fc]) else [], x, y) else -0.004); sg = 1 if fc == 0 else -1; proxybox(W, [(p0[0] + d[0] * s_ + nx[0] * z_ * sg, y_, p0[1] + d[1] * s_ + nx[1] * z_ * sg) for z_ in (-0.02, th / 2 - 0.05) for y_ in (ys[j] - 0.004, hi) for s_ in (x + 0.03, y - 0.03)])
+            rows = [lay[0][j], lay[1][j]]; ab = [lay[0][j + 1], lay[1][j + 1]] if j + 2 < len(ys) else [[], []]; bp = sorted({round(v, 3) for R_ in rows + ab for p in R_ for v in p}); segs = []; inn = lambda R_, m: any(x - .015 <= m <= y + .015 for x, y in R_)
+            for u, v in zip(bp[:-1], bp[1:]):
+                m = (u + v) / 2; c0, c1 = inn(rows[0], m), inn(rows[1], m)
+                if not (c0 or c1): continue
+                key = (c0, c1, inn(ab[0], m) if c0 else True, inn(ab[1], m) if c1 else True); full = key[2] and key[3]
+                if segs and segs[-1][2:] == [c0, c1, full] and abs(segs[-1][1] - u) < .02: segs[-1][1] = v
+                else: segs.append([u, v, c0, c1, full])
+            nxt = {}
+            for i, (u, v, c0, c1, full) in enumerate(segs):
+                a_ = u if i and abs(segs[i - 1][1] - u) < .02 else u + .04; b_ = v if i + 1 < len(segs) and abs(segs[i + 1][0] - v) < .02 else v - .04
+                if b_ - a_ < .06: continue
+                k = (round(a_, 2), round(b_, 2), c0, c1); lo = live.pop(k, None); lo = ys[j] - (.004 if j else 0) if lo is None else lo
+                if full: nxt[k] = lo
+                else: corebox(W, p0, d, nx, a_, b_, lo, ys[j + 1] - .05, -(th / 2 - .05) if c1 else -.02, th / 2 - .05 if c0 else .02, area)
+            for (a_, b_, c0, c1), lo in live.items(): corebox(W, p0, d, nx, a_, b_, lo, ys[j] + .004, -(th / 2 - .05) if c1 else -.02, th / 2 - .05 if c0 else .02, area)
+            live = nxt
+        for (a_, b_, c0, c1), lo in live.items(): corebox(W, p0, d, nx, a_, b_, lo, ys[-1] - .05, -(th / 2 - .05) if c1 else -.02, th / 2 - .05 if c0 else .02, area)
     if core:
         for s_ in np.arange(0.15, L - 0.1, 0.24):
             t = top(s_); j = int(np.searchsorted(ys, t + 0.12)) - 1
@@ -260,8 +299,9 @@ def wall(W, p0, p1, y0, top, th=0.9, openings=(), seed=0, course=(0.27, 0.40), l
             for _ in range(2): z_ = r.uniform(-0.5, 0.5) * (th - 0.35); h = r.uniform(0.07, 0.16); W.box((p0[0] + d[0] * (s_ + r.uniform(-.1, .1)) + nx[0] * z_, yy + r.uniform(-0.06, 0.07), p0[1] + d[1] * s_ + nx[1] * z_), (h, h * r.uniform(.5, .9), h * r.uniform(.6, 1)), w=0.04, R=rotY(r.uniform(0, 3)) @ rotX(r.normal(0, .3)), mat='rock', jit=0.018, area=area)
     return ys
 _PF = np.array([(0, 2, 3), (0, 3, 1), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4), (2, 6, 7), (2, 7, 3), (0, 4, 6), (0, 6, 2), (1, 3, 7), (1, 7, 5)])
-def proxybox(W, q):
-    q = np.asarray(q, float); F = _PF[:, ::-1] if np.dot(np.cross(q[1] - q[0], q[2] - q[0]), q[4] - q[0]) < 0 else _PF; W.proxy.add(q, np.tile([0, 1., 0], (8, 1)), np.zeros((8, 2)), (0, 0), F)
+def corebox(W, p0, d, nx, a, b, y0, y1, z0, z1, area=None): proxybox(W, [(p0[0] + d[0] * s_ + nx[0] * z_, y_, p0[1] + d[1] * s_ + nx[1] * z_) for z_ in (z0, z1) for y_ in (y0, y1) for s_ in (a, b)], area)
+def proxybox(W, q, area=None):
+    q = np.asarray(q, float); F = _PF[:, ::-1] if np.dot(np.cross(q[1] - q[0], q[2] - q[0]), q[4] - q[0]) < 0 else _PF; W.buf('core', area).add(q, np.tile([0, 1., 0], (8, 1)), np.zeros((8, 2)), (.5, 0), F)
 def proxy_aabb(W, x0, x1, y0, y1, z0, z1): proxybox(W, [(x, y, z) for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)])
 
 # ---------------------------------------------------------------- clustered piers
@@ -315,8 +355,10 @@ def breakup(W, q, r, y, w, depth, mat, tilt, dy, area, sides, crack=0.16, chips=
             if r.random() < chips and min(la, lc) > 0.25: ca, cc = r.uniform(.02, .11), r.uniform(.02, .11); s2 += [tuple(b + (a - b) / la * ca), tuple(b + (c2 - b) / lc * cc)]
             else: s2.append(tuple(b))
         W.slab(s2, y, w, depth, mat, tilt * (1.6 if len(parts) > 1 else 1), dy, area, sides=sides, rnd=rn)
-def paving(W, x0, x1, z0, z1, y, seed=0, row=(0.55, 0.85), length=(0.6, 1.25), mat='flag', miss=0.0, crack=0.16, axis='z', area=None, clipf=None, tilt=0.006, dy=0.006, gap=0.007, w=0.016, yf=None, missf=None, depth=0.1):
+def paving(W, x0, x1, z0, z1, y, seed=0, row=(0.55, 0.85), length=(0.6, 1.25), mat='flag', miss=0.0, crack=0.16, axis='z', area=None, clipf=None, tilt=0.006, dy=0.006, gap=0.007, w=0.016, yf=None, missf=None, depth=0.1, bed=None):
     """irregular coursed flags; rows advance along axis. clipf(poly)->poly trims to a shape. yf(x,z)->height"""
+    bed = bed if bed is not None else (.13 if miss > 0 or missf is not None else .05)
+    if bed and not clipf and yf is None: proxy_aabb(W, x0 - .02, x1 + .02, y - .34, y - bed, z0 - .02, z1 + .02)
     r = rng(5000 + seed); u0, u1, v0, v1 = (z0, z1, x0, x1) if axis == 'z' else (x0, x1, z0, z1); u = u0; out = []
     while u < u1 - 0.05:
         e = u + r.uniform(*row); e = u1 if u1 - e < 0.35 else e; v = v0; first = True
@@ -333,7 +375,7 @@ def stairs(W, axis, a0, a1, y0, y1, n, w0, w1, seed=0, mat='flag', length=(0.7, 
     """solid step stones with worn hollows in the walking line; tread tops sit half a riser off the ramp, like the colliders"""
     r = rng(9000 + seed); dy = (y1 - y0) / n; da = (a1 - a0) / n; climb = (dy > 0) == (da > 0)
     for i in range(n):
-        top = y0 + (i + 0.5) * dy; b0, b1 = a0 + i * da, a0 + (i + 1) * da; lo, hi = min(b0, b1), max(b0, b1); lo, hi = (lo - nose, hi) if climb else (lo, hi + nose); v = w0
+        top = y0 + (i + 0.5) * dy; b0, b1 = a0 + i * da, a0 + (i + 1) * da; lo, hi = min(b0, b1), max(b0, b1); lo, hi = (lo - nose, hi) if climb else (lo, hi + nose); v = w0; q0, q1 = (lo + .07, hi + .02) if climb else (lo - .02, hi - .07); box_ = (w0 + .02, w1 - .02, min(y0, y1) - .3, top - .055, q0, q1) if axis == 'z' else (q0, q1, min(y0, y1) - .3, top - .055, w0 + .02, w1 - .02); proxy_aabb(W, *box_)
         while v < w1 - 0.02:
             f = v + r.uniform(*length); f = w1 if w1 - f < 0.45 else f; hv = (f - v) / 2 - 0.004; hh = abs(dy) / 2 + 0.03; mid = 1 - abs((v + f) / 2 - (w0 + w1) / 2) / ((w1 - w0) / 2); yy = top - hh - worn * max(0, mid) * r.uniform(0.3, 1); cw, ca = (v + f) / 2, (lo + hi) / 2; w = r.uniform(0.014, 0.03, 8); hit = r.random(8) < 0.22; w[hit] *= r.uniform(2, 4, hit.sum()); a_, b_ = bool(v == w0 and ends[0]), bool(f == w1 and ends[1])
             h = (hv, hh, (hi - lo) / 2) if axis == 'z' else ((hi - lo) / 2, hh, hv); K = np.array([[(1 if q & 1 else -1) * h[0], (1 if q & 2 else -1) * h[1], (1 if q & 4 else -1) * h[2]] for q in range(8)]) + r.normal(0, 0.005, (8, 3)); fr = (lo_ := climb); cc = (cw, yy, ca) if axis == 'z' else (ca, yy, cw)

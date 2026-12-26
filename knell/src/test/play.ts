@@ -15,4 +15,4 @@ if (!q.has('stub') || only) { const real = (await import('../parts')).makeParts(
 const k = await boot(canvas, document.body, parts);
 const dbg = new HitDebug(k.game); k.game.systems.push(dbg); const render = () => { dbg.update(); k.pipe.render(1 / 60, k.game.time); };
 const api = new TestApi(k.game, (k.pipe as any).renderer, render, { spawn: () => { throw new Error('use the yard'); }, dbg }); Object.assign(api, { flow: k.flow, k, THREE, BossBot, RunBot }); (window as any).T = api; k.game.input.script = null;
-if (q.has('live')) run(k); else k.game.input.script = {}; document.title = 'ready';
+if (q.has('live')) run(k); else { k.game.input.script = {}; const u = k.game.update.bind(k.game); k.game.update = d => { u(d); k.ui.tick(d); }; } document.title = 'ready';

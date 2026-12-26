@@ -50,11 +50,11 @@ def vault_bay(xc, zc, hx, hz, spring, crown, keep, seed=0, nu=16, nv=10, th=.2, 
     for i in range(nu):
         for j in range(nv):
             if not on[i, j]: continue
-            c = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)]; d = q.normal(0, .008); lo = [P[a] - N[a] * d for a in c]; hi = [P[a] + N[a] * th for a in c]; k = np.array(hi + lo)                     # c axis points down into the room
+            c = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)]; d = q.normal(0, .008); lo = [P[a] - N[a] * d for a in c]; hi = [P[a] + N[a] * th for a in c]; k = np.array(hi + lo); kc = np.array([P[a] + N[a] * (th - .03) for a in c] + [P[a] + N[a] * .05 for a in c])                     # c axis points down into the room
             fl = [not K(i - 1, j), not K(i + 1, j), not K(i, j - 1), not K(i, j + 1), True, True]
             if np.dot(np.cross(k[1] - k[0], k[2] - k[0]), k[4] - k[0]) < 0: k = k[[1, 0, 3, 2, 5, 4, 7, 6]]; fl = [fl[1], fl[0]] + fl[2:]
             if any(fl[:4]): k = k + q.normal(0, .02, (8, 3))
-            W.hexa(k, fl, np.minimum(q.uniform(.008, .02, 8), .02), mat); proxybox(W, k * .96 + k.mean(0) * .04)
+            W.hexa(k, fl, np.minimum(q.uniform(.008, .02, 8), .02), mat); proxybox(W, kc)
 def rib(p0, p1, spring, crown, keep=None, size=(.26, .24), joint=.5, area=None):
     """pointed rib between two springers"""
     p0, p1 = np.array(p0, float), np.array(p1, float); L = np.linalg.norm(p1 - p0); d = (p1 - p0) / L; P, N = arch_pts(L / 2, spring, crown, 26); c = (p0 + p1) / 2; to = lambda q, o: np.stack([(c[0] if o else 0) + d[0] * q[:, 0], q[:, 1], (c[1] if o else 0) + d[1] * q[:, 0]], -1); m = len(P) // 2
@@ -81,19 +81,20 @@ def chapel():
             arch(W, (sx * x, -8.95 + o['s']), (0, 1), .46, 4.0, 5.0, w, .22, 'mid', .26, jamb=2.0); tracery(sx * x, -8.95 + o['s'], (0, 1), .46, 2.0, 3.9, 5.0, 2, .0 if i == 0 else .5, .16, .05, seed=i * 2 + (sx > 0), foil=False); W.box((sx * x, 1.94, -8.95 + o['s']), (w / 2 + .06, .08, .60), w=.02, chip=.3)
     wx(-5.45, 5.45, -8.475, -.3, ruin([(0, 8.4), (5.4, 9.6), (10.9, 8.6)], .4, 7), th=w, faces=(1, 0), seed=3)
     # the broken apse: arch ring stands to the left of the sun, the crown and right haunch are gone
-    ap = dict(s=5.45, half=A['arch_half'], y0=-.3, spring=A['arch_spring'], apex=A['arch_apex'], ring=.5)
+    ap = dict(s=5.45, half=A['arch_half'], y0=-.3, spring=A['arch_spring'], apex=A['arch_apex'], ring=.5, carry=(-.3, 3.6))
     wx(-5.45, 5.45, 6.5, -.3, ruin([(0, 5.6), (1.3, 4.6), (2.2, 4.9), (3.2, 6.2), (3.9, 3.0), (5.2, 3.0), (5.8, 9.2), (6.9, 9.5), (8.4, 8.3), (10.9, 7.6)], .30, 9), th=1.0, openings=[ap], seed=4)
     arch(W, (0, 6.5), (1, 0), A['arch_half'], A['arch_spring'], A['arch_apex'], 1.0, .5, 'rich', .40, keep=lambda t: t < .17 or t > .435, jamb=0)
-    sub = np.array([1.0, 0]); c2 = 1.93; P, N = arch_pts(.90, 4.35, 6.05, 12); pr = np.array([(-.07, -.05), (0, -.12), (.07, -.05), (.07, .05), (0, .12), (-.07, .05)]); W.sweep(np.stack([c2 + P[:, 0], P[:, 1], np.full(len(P), 6.5)], -1), np.stack([N[:, 0], N[:, 1], 0 * N[:, 0]], -1), pr, 'ashlar', .33, keep=lambda t: t > .07); W.sweep([(2.86, y, 6.5) for y in np.linspace(2.3, 4.4, 7)], (1, 0, 0), pr, 'ashlar', .5); W.sweep([(1.03, y, 6.5) for y in np.linspace(3.35, 4.40, 4)], (1, 0, 0), pr, 'ashlar', .5)
-    t = np.linspace(-2.3, 2.9, 16); W.sweep(np.stack([1.12 + .52 * np.cos(t), 6.62 + .52 * np.sin(t), 0 * t + 6.5], -1), np.stack([np.cos(t), np.sin(t), 0 * t], -1), pr, 'ashlar', .34); t = np.linspace(2.6, 4.4, 6); W.sweep(np.stack([-1.95 + .75 * np.cos(t), 4.9 + .75 * np.sin(t), 0 * t + 6.5], -1), np.stack([np.cos(t), np.sin(t), 0 * t], -1), pr, 'ashlar', .34)
+    c2 = 1.90; P, N = arch_pts(.98, 4.30, 6.25, 16); pr = np.array([(-.07, -.05), (0, -.12), (.07, -.05), (.07, .05), (0, .12), (-.07, .05)]); far = 0 if P[0, 0] > 0 else 1        # the last bit of window tracery still held by the ring: springs from the jamb, curls over, ends in the air
+    W.sweep(np.stack([c2 + P[:, 0], P[:, 1], np.full(len(P), 6.5)], -1), np.stack([N[:, 0], N[:, 1], 0 * N[:, 0]], -1), pr, 'ashlar', .33, keep=lambda t: t < .70 if far == 0 else t > .30)
+    for k in range(2): a0 = (.15, 2.2)[k]; t = np.linspace(a0, a0 + 2.1, 8); W.sweep(np.stack([c2 + (.36, -.02)[k] + .33 * np.cos(t), (5.02, 5.42)[k] + .33 * np.sin(t), 0 * t + 6.5], -1), np.stack([np.cos(t), np.sin(t), 0 * t], -1), pr * .75, 'ashlar', .3)
     for z in (-7.7, -3.35, 1.3):
         for s in (1, -1): respond(s * 4.42, z, 0, sp, seed=int(z * 10) + s)
     for (z, kp) in ((-7.85, None), (-3.35, None), (1.3, lambda t: t < .30 or t > .56)): rib((-4.35, z), (4.35, z), sp, cr - .12, kp, (.30, .30))
     hole = lambda x, z: noise1(x * .8 + z * .5, 31) * 1.1 + noise1(z * 1.1 - x * .4, 33) * .9
     vault_bay(0, -5.6, 4.35, 2.25, sp, cr, lambda x, z: not (x < -1.6 and z > -5.2 and hole(x, z) > -.05), 1); vault_bay(0, -1.02, 4.35, 2.33, sp, cr, lambda x, z: abs(x) > 1.4 + 1.2 * hole(x, z) + (.9 if x < 0 else -.3) + .55 * (z + 1.0) * .6, 2)
-    for (za, zb, k1, k2) in ((-7.85, -3.35, None, lambda t: t < .42 or t > .72), (-3.35, 1.3, lambda t: t < .24 or t > .62, lambda t: t < .34 or t > .82), (1.3, 5.9, lambda t: t < .16, lambda t: t > .80)): rib((-4.35, za), (4.35, zb), sp, cr - .10, k1, (.24, .20)); rib((4.35, za), (-4.35, zb), sp, cr - .10, k2, (.24, .20))
+    for (za, zb, k1, k2) in ((-7.85, -3.35, None, lambda t: t < .42 or t > .72), (-3.35, 1.3, lambda t: t < .24 or t > .62, lambda t: t < .34 or t > .82), (1.3, 5.9, lambda t: t < .16, lambda t: t < .20)): rib((-4.35, za), (4.35, zb), sp, cr - .10, k1, (.24, .20)); rib((4.35, za), (-4.35, zb), sp, cr - .10, k2, (.24, .20))
     g = LY.GRAVE; ing = lambda x, z: abs(x - g['x']) < g['hx'] + .16 and abs(z - g['z']) < g['hz'] + .16
-    paving(W, -4.5, 4.5, -8.0, 7.05, 0, 1, missf=lambda x, z: 1.0 if ing(x, z) else (.04 + .22 * float(sm(1.5, 6, z)) * float(sm(1.2, 3.5, abs(x)))), row=(.55, .82), length=(.6, 1.15), axis='z')
+    paving(W, -4.5, 4.5, -8.0, 7.05, 0, 1, bed=0, missf=lambda x, z: 1.0 if ing(x, z) else (.04 + .22 * float(sm(1.5, 6, z)) * float(sm(1.2, 3.5, abs(x)))), row=(.55, .82), length=(.6, 1.15), axis='z')
     W.box((g['x'] + .1, .46, g['z'] + 1.62), (.42, .055, .86), w=.02, R=rotY(.5) @ rotX(-.62), chip=.4, jit=.006)          # the lid, thrown off
     for i in range(3): coffin(W, (3.9 - .1 * i, .02, -6.9 + i * .0), 0) if False else None
     vigil(W, *LY.VIG)
@@ -101,7 +102,7 @@ def chapel():
     saintat(-3.0, .55, -7.62, 0, 0, 1.0); saintat(3.0, .55, -7.62, 0, 1, 1.0)
     for sx in (-3.0, 3.0): W.box((sx, .2, -7.65), (.46, .34, .36), (1, 1, 0, 1, 1, 1), .025, chip=.3)
     for i in range(12): s = r.choice([-1, 1]); z = r.uniform(-7.6, 3); candle(W, (s * r.uniform(3.7, 4.25), float(hA(s * 4, z)) - .005, z), r.uniform(.018, .035), r.uniform(.05, .22))
-    chain(W, [(.35, 7.9, -5.6), (.36, 5.6, -5.6)], .10, sway=(0, .8)); bell(W, (.36, 5.02, -5.6), .30, rotZ(.05)); chain(W, [(-1.2, 7.4, -1.8), (-1.2, 4.9, -1.75)], .09, sway=(0, .8))
+    chain(W, [(.35, 7.9, -5.6), (.36, 5.6, -5.6)], .10, sway=(0, .8)); bell(W, (.36, 5.02, -5.6), .30, rotZ(.05), mat='bronzeh'); chain(W, [(-1.2, 7.4, -1.8), (-1.2, 4.9, -1.75)], .09, sway=(0, .8))
     for (x, y, z, w_, L_) in ((4.2, 5.1, 6.0, .34, 1.9), (2.7, 6.0, 6.05, .4, 1.6), (3.3, 5.6, 6.02, .3, 2.3), (-4.1, 4.3, 5.95, .4, 1.7), (1.5, 6.9, 6.1, .26, 1.2), (4.38, 4.9, 1.0, .3, 1.5), (-4.4, 5.0, -3.2, .3, 1.3)): weed(W, (x, y, z), w_, L_, r.uniform(-.5, .5)); weed(W, (x + .16, y + .1, z + .05), w_ * .8, L_ * .7, r.uniform(-.9, .9))
 def saintat(x, y, z, yaw, k, s=1.0, lean=(0, 0)): W.mesh(S.saint(k), (x, y, z), rotY(yaw) @ rotX(lean[0]) @ rotZ(lean[1]), s)
 # ================================================================= B processional
@@ -122,7 +123,7 @@ def processional():
     for s in (1, -1): W.box((s * 3.05, -1.55, 33.72), (.5, .5, .42), (1, 1, 0, 1, 1, 1), .03, chip=.3); W.box((s * 3.05, -.98, 33.72), (.58, .08, .5), w=.03, chip=.3)
     saintat(3.05, -.9, 33.70, PI + .1, 2, 1.12); saintat(-3.05, -.9, 33.70, PI - .12, 0, 1.12, (0, .05))
     stairs(W, 'z', B['st0'], B['st1'], 0, -2, 12, -B['sthalf'], B['sthalf'], 1)
-    path = lambda a, b, y, sd: paving(W, -B['path'], B['path'], a, b, y, sd, miss=.06, row=(.6, .9), length=(.7, 1.3), tilt=.012, dy=.010); path(7.0, 14.0, 0, 21); path(18.0, 35.45, -2, 22); paving(W, -5.0, 5.0, 13.1, 14.0, 0, 23, miss=.10, tilt=.012); paving(W, -5.0, 5.0, 18.0, 18.9, -2, 24, miss=.12, tilt=.012); paving(W, 6.4, 11.4, 23.8, 26.2, -2, 25, miss=.12, axis='x', tilt=.012)
+    path = lambda a, b, y, sd: paving(W, -B['path'], B['path'], a, b, y, sd, bed=.11, miss=.06, row=(.6, .9), length=(.7, 1.3), tilt=.012, dy=.010); path(7.0, 14.0, 0, 21); path(18.0, 35.45, -2, 22); paving(W, -5.0, 5.0, 13.1, 14.0, 0, 23, miss=.10, tilt=.012); paving(W, -5.0, 5.0, 18.0, 18.9, -2, 24, miss=.12, tilt=.012); paving(W, 6.4, 11.4, 23.8, 26.2, -2, 25, miss=.12, axis='x', tilt=.012)
     # the dead in rows, every one with a bell that cannot ring
     for (xs, zs) in (((3.9, 5.7, 7.5, 9.2), (9.2, 11.3)), ((-3.8, -5.6, -7.4, -9.1), (9.0, 11.2, 13.0)), ((3.7, 5.4, 7.1, 8.9), (20.4, 22.4)), ((4.0, 5.9, 7.8, 9.4), (28.4, 30.4, 32.2)), ((-3.7, -5.0), (20.0, 22.4, 24.8, 31.4)), ((-8.8, -7.2), (30.6, 32.4))):
         for a in xs:
@@ -144,7 +145,8 @@ GR = []
 def longstair():
     W.area = 'F'; h = F['half']; paving(W, -h, h, 35.45, F['flat'], -2, 31, miss=.03); 
     n = 12; za = np.linspace(F['s0'], F['s1'], n + 1)
-    for i in range(n): paving(W, -h, h, za[i] + .30, za[i + 1], -2 + (i + .5) / 6 , 40 + i, row=(.9, 1.0), length=(.7, 1.4), tilt=.004, dy=.004)
+    for i in range(n): paving(W, -h, h, za[i] + .30, za[i + 1], -2 + (i + .5) / 6 , 40 + i, bed=0, row=(.9, 1.0), length=(.7, 1.4), tilt=.004, dy=.004)
+    for i in range(n): proxy_aabb(W, -h + .02, h - .02, -2.9, -2 + (i + .5) / 6 - .055, za[i] + .07, za[i + 1] + .06)
     stairs_front(za, -2, 1 / 6, h); paving(W, -F['landhalf'], F['landhalf'], F['land0'] - .02, F['land1'], 0, 55, row=(.7, 1.0), length=(.8, 1.4)); prev = F['land1']
     for k, (a, b, ya, yb) in enumerate(FL):
         if a > prev: paving(W, -h, h, prev, a, ya, 56 + k, row=(.7, 1.0), length=(.8, 1.4))
@@ -167,7 +169,7 @@ def longstair():
     for s in (1, -1):
         buttress(s * 3.9, FOG['z'] - .6 - .3, 0, y - .3, y + 3.2, .9, .9, 7); saintat(s * 3.55, y + 1.35, FOG['z'] - .92, PI, (s > 0) * 1, 1.15); W.box((s * 3.55, y + .55, FOG['z'] - .95), (.5, .8, .42), (1, 1, 0, 1, 1, 1), .03, chip=.3)
         for k in range(3): weed(W, (s * r.uniform(.6, 3.2), y + 5.2 + r.uniform(0, 1.2), FOG['z'] - .72), .4, r.uniform(1.2, 2.4), r.uniform(-.3, .3))
-        chain(W, [(s * 2.9, y + 6.4, FOG['z'] - .75), (s * 2.92, y + 3.6, FOG['z'] - .75)], .14, sway=(0, .8)); bell(W, (s * 2.92, y + 2.95, FOG['z'] - .75), .34, rotZ(.04 * s))
+        chain(W, [(s * 2.9, y + 6.4, FOG['z'] - .75), (s * 2.92, y + 3.6, FOG['z'] - .75)], .14, sway=(0, .8)); bell(W, (s * 2.92, y + 3.08, FOG['z'] - .75), .34, rotZ(.04 * s), mat='bronzeh')
     for (px, pz, s_) in ((2.4, 57.4, .48), (-2.6, 68.4, .55), (2.7, 77.2, .62), (-3.1, 84.9, .7), (1.9, 40.2, .4)): yy = float(fstair(pz)); bell(W, (px, yy + s_ * .78, pz), s_, rotY(r.uniform(-.7, .7)) @ rotX(1.75), 18, crack=True); chain(W, [(px, yy + .06, pz + s_ * 1.3), (px - .3, yy + .04, pz + s_ + .8)], .12)
 def stairs_front(za, y0, dy, h):
     for i in range(len(za) - 1):
@@ -183,6 +185,7 @@ def arena():
             a0, a1 = (k + o) / n * 2 * PI + .004 / r0 * 1.5, (k + 1 + o) / n * 2 * PI - .004 / r0 * 1.5; m = 3 if r1 * (a1 - a0) > .5 or r1 < 4 else 2; A_ = np.linspace(a0, a1, m); poly = [pt(r1, a) for a in A_] + [pt(r0, a) for a in A_[::-1]]
             if ring: W.slab(poly, y + .002, .012, .1, 'bronze' if k % 2 == 0 and i == 5 or k % 4 == 0 else 'flag', .002, .002, rnd=.02 if k % 2 else None)
             else: breakup(W, poly, q, y, .017, .1, 'flag', .005, .006, None, False, .20, .25)
+    grid(lambda x, z: 5.925 + 0 * np.asarray(x), np.linspace(-20.6, 20.6, 12), np.linspace(109 - 20.6, 109 + 20.6, 12), 'ember', 'G', keep=lambda x, z: np.hypot(x, z - 109) < 20.5)
     W.slab([pt(1.24, a) for a in np.linspace(0, 2 * PI, 25)[:-1]], y + .004, .02, .1, 'bronze', 0, 0)
     for k in range(16): a = (k + .5) / 16 * 2 * PI; d = .03; [W.slab([pt(ra, a - d / ra), pt(rb, a - d / rb), pt(rb, a + d / rb), pt(ra, a + d / ra)], y + .006, .006, .05, 'bronze', 0, 0, uvrot=False) for ra, rb in ((5.6, 11.55), (12.35, 19.2)) if q.random() > .12]
     # rim: knee-high parapet in fragments, stumps, and beyond it a broken ring of great piers
@@ -197,7 +200,7 @@ def arena():
 def belfry():
     W.area = 'belfry'; y = 5.4; z0, z1, hx = BELL['z0'], BELL['z1'], BELL['half']; big = dict(course=(.66, .95), length=(1.2, 2.4), wmul=2.2, out=.022, chip=.2)
     # south face, whole to the bell chamber; the other faces rot away behind it
-    op = [dict(s=hx, half=3.3, y0=y, spring=y + 8.2, apex=y + 14.4, ring=.9), dict(s=hx - 2.35, half=1.25, y0=y + 18.5, spring=y + 24.5, apex=y + 27.6, ring=.5), dict(s=hx + 2.35, half=1.25, y0=y + 18.5, spring=y + 24.5, apex=y + 27.6, ring=.5), dict(s=hx, half=3.7, y0=y + 30.0, spring=y + 34.6, apex=y + 40.2, ring=.7)]
+    op = [dict(s=hx, half=3.3, y0=y, spring=y + 8.2, apex=y + 14.4, ring=.9), dict(s=hx - 2.35, half=1.25, y0=y + 18.5, spring=y + 24.5, apex=y + 27.6, ring=.5), dict(s=hx + 2.35, half=1.25, y0=y + 18.5, spring=y + 24.5, apex=y + 27.6, ring=.5), dict(s=hx, half=3.7, y0=y + 30.0, spring=y + 34.6, apex=y + 40.2, ring=.7, carry=(-1.2, 4.6))]
     wx(-hx, hx, z0 + .9, y, ruin([(0, 45.0), (1.7, 47.0), (3.0, 46.2), (4.4, 46.8), (7.2, 48.4), (8.6, 44.6), (9.7, 40.8), (11.2, 37.0), (12.8, 33.6), (14.4, 30.8)], .8, 41), th=1.8, openings=op, seed=121, **big)
     for o, k, jb, jt in ((op[0], 'rich', y, .62), (op[1], 'mid', op[1]['y0'], .5), (op[2], 'mid', op[2]['y0'], .5)): arch(W, (o['s'] - hx, z0 + .9), (1, 0), o['half'], o['spring'], o['apex'], 1.9, o['ring'], k, jt, jamb=jb)
     arch(W, (0, z0 + .9), (1, 0), 3.7, op[3]['spring'], op[3]['apex'], 1.9, .7, 'mid', .6, jamb=op[3]['y0'], keep=lambda t: t > .30); arch(W, (0, z0 - .1), (1, 0), 4.2, y + 8.2, y + 15.2, .6, .5, 'mid', .6, jamb=y)
@@ -373,16 +376,35 @@ def gallery():
                 nrth = n[1] > 0
                 for k in range(5): s_ = ln * (.04 + k * .23); pp = p + o + d * s_; tall = nrth and k in (0, 1, 2, 3); pier(W, pp[0], pp[1], .72 if nrth else .6, 3.2, .13, [(j * PI / 2, .11, .06) for j in range(4)], 20, 1.0, capH=.3, plinth=.12, bs=.55, capout=.06, broken=None if tall and k != 3 else (.9 + r.uniform(.4, 1.6)), seed=340 + k + 7 * sd)
                 if nrth:
-                    for k in (0, 1): s_ = ln * (.04 + (k + .5) * .23); arch(W, p + o + d * s_, d, ln * .115 - .10, 3.2, 4.75, .34, .24, 'mid', .3, keep=(lambda t: t < .72) if k == 1 else None)
+                    for k in (0, 1): s_ = ln * (.04 + (k + .5) * .23); arch(W, p + o + d * s_, d, ln * .115 - .06, 3.2, 4.75, .34, .24, 'mid', .3)
                     wall(W, p + o, p + o + d * ln * .31, 3.25, ruin([(0, 5.4), (1.6, 5.2), (3.2, 4.0)], .3, 351), .34, [dict(s=ln * (.04 + (k + .5) * .23), half=ln * .115 - .06, y0=0, spring=3.2, apex=4.75, ring=.24) for k in (0, 1)], 352, course=(.2, .3), length=(.3, .7), core=False)
-    under = np.array([[(L_[i][0], -.45, L_[i][1]), (R_[i][0], -.45, R_[i][1])] for i in range(4)]); W.surf(under, 'ashlar', flip=True); [proxybox(W, [(q[0], yy, q[1]) for yy in (-.4, -.06) for q in (L_[i], L_[i + 1], R_[i], R_[i + 1])]) for i in range(3)]
+    under = np.array([[(L_[i][0], -.45, L_[i][1]), (R_[i][0], -.45, R_[i][1])] for i in range(4)]); W.surf(under, 'ashlar', flip=True); [proxybox(W, [(q[0], yy, q[1]) for yy in (-.4, -.05) for q in (L_[i], L_[i + 1], R_[i], R_[i + 1])]) for i in range(3)]
     for (t, s_) in ((.25, .36), (.62, .5)): c = P[1] + (P[2] - P[1]) * t; n = nrm(np.array([-(P[2] - P[1])[1], (P[2] - P[1])[0]])); c = c - n * 1.1; bell(W, (c[0], s_ * .78, c[1]), s_, rotY(r.uniform(0, 6)) @ rotX(1.75), 18, crack=True)
     for t in (.12, .45, .8): c = P[1] + (P[2] - P[1]) * t; rubble(W, c[0], c[1], 0, 9, .9, (.07, .22), seed=int(t * 90))
+def footing(area, x, z):
+    """height of the ground a stone would come to rest on"""
+    if area == 'A': return float(hA(x, z)) if abs(x) < 4.45 and -7.95 < z < 7 else float(hB(x, z)) if z > 7 else float(H(x, z))
+    if area == 'B': return float(hB(x, z)) if abs(x) < 11 and 7 < z < 34 else -2.0 if z > 34 and abs(x) < 3.5 else float(H(x, z))
+    if area == 'C': return -5.0 if 16 < x < 34 and 19 < z < 37 else float(H(x, z))
+    if area == 'D': return -5.0 if 15.5 < x < 34.5 and 40 < z < 66 and not (x < 18.2 and z > 54) else float(H(x, z))
+    if area == 'F': return float(fstair(z)) if abs(x) < 3.6 else float(H(x, z))
+    if area == 'E': return float(H(x, z))
+    return 6.0 if np.hypot(x, z - 109) < 20.4 else 5.7 if z > 128 and abs(x) < 22 else float(H(x, z))
+def fallen():
+    """what the walls have lost lies along their feet"""
+    q = rng(4242)
+    for (ar, x, z, nx, nz, dr, fc) in W.losses:
+        for k in (0, 1):
+            if not fc[k] or q.random() > .55: continue
+            s_ = 1 if k == 0 else -1; f = 1 + q.uniform(.12, .55) / max(.2, math.hypot(nx, nz)); px, pz = x + nx * s_ * f, z + nz * s_ * f; y = footing(ar, px, pz)
+            if ar == 'F' and abs(px) < 3.6: continue
+            rubble(W, px, pz, y, int(1 + min(4, dr * 1.6)), .28, (.09, .26 + min(.30, dr * .14)), seed=int(px * 31 + pz * 17), yf=None)
+    W.losses.clear()
 def shadowfloors():
     """hidden slabs under the floors so that no light creeps up through joints"""
     for (a, b, c, d, y) in ((-5.4, 5.4, -8.9, 7, -.75), (15.6, 34.4, 19.1, 66, -5.5), (-3.5, 3.5, 35.4, 53, -2.4)): proxy_aabb(W, a, b, y - .3, y, c, d)
 AREAS = dict(T=terrain, A=chapel, B=processional, F=longstair, G=arena, C=cloister, D=nave, E=gallery)
 if __name__ == '__main__':
     sel = [a for a in sys.argv[1:] if a in AREAS] or list(AREAS)
-    for a in sel: t = time.time(); AREAS[a](); W.flush(); print(a, 'built', f'{time.time() - t:.1f}s')
+    for a in sel: t = time.time(); AREAS[a](); W.flush(); fallen(); W.flush(); print(a, 'built', f'{time.time() - t:.1f}s')
     shadowfloors(); X.finish(W, sel, RAW, OUTD, H, hA, fstair, dict(graves=GR, coffins=COF))

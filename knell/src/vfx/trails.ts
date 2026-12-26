@@ -9,21 +9,22 @@ const FS = /* glsl */`
 uniform float uFire; varying vec3 vD; varying vec4 vF; varying vec3 vL, vS; varying float vZ;
 void main() { // vD: across (0 base, 1 tip), age 0..1, metres travelled
   float u = vD.x, k = clamp( vD.y, 0.0, 1.0 ), back = clamp( ( lin( textureLod( kDepth, scr(), 0.0 ).r ) - vZ ) / 0.08 + 0.3, 0.0, 1.0 ); vec3 c; float a;
-  if ( uFire > 0.5 ) { float n = texture( tN, vec2( vD.z * 0.32 - uT * 0.5, u * 0.28 + uT * 0.35 ) ).r, m = texture( tN, vec2( vD.z * 0.8, u * 0.6 - uT * 0.9 ) ).g; float h = smoothstep( 0.0, 0.35, u ) * 1.15 - k * 1.05 + ( n - 0.5 ) * 1.5 + ( m - 0.5 ) * 0.5; h *= smoothstep( 1.02, 0.9, u ); a = smoothstep( 0.02, 0.4, h ) * back; c = fire( clamp( h, 0.0, 1.0 ) ) * a * vF.a; a *= 0.45; }
+  if ( uFire > 0.5 ) { // torn on both sides, thinning toward the tail: the older it is the more the noise eats
+    float n = texture( tN, vec2( vD.z * 0.21 - uT * 0.35, u * 0.20 + uT * 0.22 ) ).r, m = texture( tN, vec2( vD.z * 0.55 + uT * 0.4, u * 0.42 - uT * 0.7 ) ).g; float lo = 0.10 + 0.72 * k + ( n - 0.5 ) * 0.9, hi = 1.0 - 0.24 * m - 0.12 * k; float h = smoothstep( lo, lo + 0.42, u ) * ( 1.0 - smoothstep( hi - 0.12, hi, u ) ) * ( 1.15 - 0.5 * k ) + ( m - 0.5 ) * 0.6 - k * k * 0.9 - 0.1; h *= smoothstep( 0.0, 0.12, u ); a = smoothstep( 0.04, 0.45, h ) * back; c = fire( clamp( h, 0.0, 1.0 ) ) * a * vF.a; a *= 0.45; }
   else { float n = texture( tN, vec2( vD.z * 0.10, u * 1.3 ) ).g, e = smoothstep( 0.0, 0.85, u ) * smoothstep( 1.0, 0.965, u ); float l = 0.35 * e * e + 0.65 * exp( - abs( u - 0.955 ) * 26.0 ); a = l * ( 1.0 - k ) * ( 1.0 - k ) * ( 0.6 + 0.8 * n ) * 0.6 * back; c = ( vL * 0.9 + vS * 1.1 ) * vF.a + vF.rgb; c *= a; a *= 0.6; }
   gl_FragColor = vec4( c, a );
 }`;
 export class Trail {
-  mesh: Mesh; private b = Array.from({ length: N }, () => new Vector3()); private t = Array.from({ length: N }, () => new Vector3()); private at = new Float32Array(N); private dist = new Float32Array(N); n = 0; private pos = new Float32Array(ROWS * 6); private dat = new Float32Array(ROWS * 6); private pa: BufferAttribute; private da: BufferAttribute; private fire = { value: 0 }; life = 0.14; owner: unknown = null; private brk = false; tip = new Vector3(); speed = 0;
+  mesh: Mesh; private b = Array.from({ length: N }, () => new Vector3()); private t = Array.from({ length: N }, () => new Vector3()); private at = new Float32Array(N); private dist = new Float32Array(N); n = 0; private pos = new Float32Array(ROWS * 6); private dat = new Float32Array(ROWS * 6); private pa: BufferAttribute; private da: BufferAttribute; private fire = { value: 0 }; life = 0.14; owner: unknown = null; private brk = false; tip = new Vector3(); /** of the tip, m/s */ vel = new Vector3(); speed = 0;
   constructor() {
     const g = new BufferGeometry(); this.pa = new BufferAttribute(this.pos, 3); this.da = new BufferAttribute(this.dat, 3); this.pa.setUsage(DynamicDrawUsage); this.da.setUsage(DynamicDrawUsage); g.setAttribute('position', this.pa); g.setAttribute('d', this.da);
     const ix = new Uint16Array((ROWS - 1) * 6); for (let i = 0; i < ROWS - 1; i++) ix.set([i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3], i * 6); g.setIndex(new BufferAttribute(ix, 1)); this.mesh = new Mesh(g, mat('trail', VS, FS, { uFire: this.fire })); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.layers.set(FX); this.mesh.renderOrder = 25; this.mesh.visible = false; this.mesh.userData.dynamic = true;
   }
-  start(owner: unknown, fire: boolean) { if (this.owner !== owner || this.brk) this.n = 0; this.owner = owner; this.brk = false; this.fire.value = fire ? 1 : 0; this.life = fire ? 0.3 : 0.13; }
+  start(owner: unknown, fire: boolean) { if (this.owner !== owner || this.brk) this.n = 0; this.owner = owner; this.brk = false; this.fire.value = fire ? 1 : 0; this.life = fire ? 0.2 : 0.13; }
   stop() { this.brk = true; }
   /** newest sample first */
   push(base: Vector3, tip: Vector3, dt: number) {
-    const { b, t, at, dist } = this; this.speed = this.n && dt > 0 ? tip.distanceTo(this.tip) / dt : 0; this.tip.copy(tip); const lb = b.pop()!, lt = t.pop()!; b.unshift(lb.copy(base)); t.unshift(lt.copy(tip)); at.copyWithin(1, 0, N - 1); dist.copyWithin(1, 0, N - 1); at[0] = clock.value; dist[0] = this.n ? dist[1] + t[0].distanceTo(t[1]) : 0; this.n = Math.min(N, this.n + 1);
+    const { b, t, at, dist } = this; if (this.n && dt > 0) this.vel.subVectors(tip, this.tip).divideScalar(dt); else this.vel.set(0, 0, 0); this.speed = this.vel.length(); this.tip.copy(tip); const lb = b.pop()!, lt = t.pop()!; b.unshift(lb.copy(base)); t.unshift(lt.copy(tip)); at.copyWithin(1, 0, N - 1); dist.copyWithin(1, 0, N - 1); at[0] = clock.value; dist[0] = this.n ? dist[1] + t[0].distanceTo(t[1]) : 0; this.n = Math.min(N, this.n + 1);
   }
   update() {
     let n = this.n; while (n > 0 && clock.value - this.at[n - 1] > this.life) n--; this.n = n; this.mesh.visible = n > 1; if (n < 2) { if (this.brk) this.owner = null; return; } let r = 0; const { b, t, pos, dat } = this;

@@ -33,10 +33,10 @@ export function bossIntro(f: Flow): Scene {
   return {
     release: 1.1, letterbox: true,
     shots: [
-      { dur: 4.2, dip: 0.35, from: { p: at(inP, 0.9, 1.5, -2.4), at: at(B, 0, 2.6, 0), fov: 40 }, to: { p: at(inP, 0.6, 1.7, -0.6), at: at(B, 0, 3.2, 0), fov: 34 } },
+      { dur: 4.2, dip: 0.35, from: { p: at(inP, 0.62, 1.5, -3.3), at: at(B, 1.2, 2.4, 0), fov: 38 }, to: { p: at(inP, 0.78, 1.55, -2.7), at: at(B, 1.6, 2.9, 0), fov: 33 } },
       { dur: 4.6, from: { p: at(B, -2.6, 1.2, -4.6), at: at(B, 0, 3.7, 0), fov: 34 }, to: { p: at(B, -1.7, 1.6, -4.4), at: at(B, 0, 4.0, 0), fov: 30 }, on: () => { b.anim.play({ clip: 'turn_l180', warp: [[0, 0.05], [1.2, 0.9], [2.6, 2.0], [3.2, 2.45]], blendIn: 0.4, rm: 0 }); }, tick: u => { b.cineGlow = 0.1 + 0.55 * u; } },
       { dur: 4.4, ease: 1, on: () => { b.anim.stop(0.4); b.yaw = b.homeYaw; b.anim.play({ clip: 'power_burst', warp: [[0, 0.1], [0.9, 0.85], [2.6, 1.45], [3.2, 2.0], [4.4, 3.2]], blendIn: 0.35 }); b.anim.offIKTarget = 0; }, from: { p: at(B, fwd.x * 7 + 2.2, 0.5, fwd.z * 7), at: at(B, 0, 2.6, 0), fov: 46 }, to: { p: at(B, fwd.x * 9 + 1.0, 0.7, fwd.z * 9), at: at(B, 0, 2.9, 0), fov: 42 }, tick: u => { b.cineGlow = 0.65 + 0.35 * Math.sin(u * Math.PI); } },
-      { dur: 2.4, ease: 1, on: () => { b.anim.stop(0.5); b.anim.offIKTarget = 1; b.cineGlow = 0.16; }, from: { p: at(inP, 1.6, 0.9, -1.6), at: at(B, 0, 2.6, 0), fov: 36 }, to: { p: at(inP, 0.5, 1.9, -3.4), at: at(B, 0, 2.2, 0), fov: 50 } },
+      { dur: 2.4, ease: 1, on: () => { b.anim.stop(0.5); b.anim.offIKTarget = 1; b.cineGlow = 0.16; }, from: { p: at(inP, 0.95, 1.25, -2.7), at: at(B, 1.5, 2.6, 0), fov: 36 }, to: { p: at(inP, 0.45, 1.95, -3.9), at: at(B, 0.2, 2.2, 0), fov: 50 } },
     ],
     cues: [{ t: 0.6, f: () => toll(0.35) }, { t: 4.5, f: () => toll(0.5) }, { t: 9.7, f: () => { toll(1); audio?.music('boss1', 0.4); } }],
     voice: [{ t: 1.4, id: 'or_intro_1', pos: head }, { t: 5.6, id: 'or_intro_2', pos: head }, { t: 10.2, id: 'or_intro_3', pos: head }],

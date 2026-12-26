@@ -16,7 +16,7 @@ def initial(name):
         for j, q in enumerate(v): y = top - L * q; z = np.interp(y, [.2, .95, 1.05, 1.16, 1.25, 1.335], [.190, .165, .135, .145, .180, .185]); P[j] = np.stack([x * (1 - .10 * q), np.full(nu, y), np.full(nu, z) - (x / .2) ** 2 * .22 * (1 - .5 * q) + .004 * np.sin(x * 90 + 1)], -1)
         return P
     if name == 'shroud': # a torn cope thrown over the right arm of the yoke
-        xs = -.150 - u * .36; c = np.array([gear.yat(x) for x in xs]); h = gear.yoke_h(xs) / 2; w = gear.yoke_w(xs) / 2; P = np.empty((nv, nu, 3)); L = .50 + .20 * np.sin(u * 2.6) + .05 * np.sin(u * 17 + 1)
+        xs = -.110 - u * .50; c = np.array([gear.yat(x) for x in xs]); h = gear.yoke_h(xs) / 2; w = gear.yoke_w(xs) / 2; P = np.empty((nv, nu, 3)); L = .54 + .22 * np.sin(u * 2.4) + .05 * np.sin(u * 17 + 1)
         for j, q in enumerate(v):
             s = q * L; over = .075; a = np.clip(s / over, 0, 1); y = c[:, 1] + h + .008 - np.maximum(0, s - over) ; z = c[:, 2] + w * .9 - a * (2 * w * .9 + .016); P[j] = np.stack([xs + (u - .5) * .10 * np.maximum(0, s - over), y, z - np.maximum(0, s - over) * .10 + .010 * np.sin(u * 40 + 2 * np.sin(u * 9)) * np.clip((s - .05) * 6, 0, 1)], -1)
         return P

@@ -1,5 +1,6 @@
 # A character under construction: posed body parts, garments, runtime cloth, then one atlas and one skinned GLB on the game's skeleton.
 from drapery import *
+from shapes import shell
 import mats, props
 from mats import C, finish, compose
 OUT = REPO + '/public/models/cast/'; RES = float(os.environ.get('CAST_RES', '1'))
@@ -7,6 +8,11 @@ GL44 = np.eye(4); GL44[:3, :3] = GL2BL
 def retweak(tw):
     """change bone lengths for everything authored afterwards (same meaning as wardrobe's userData.tweak)"""
     REST[:] = rest(lambda n, t: t * tw.get(n, 1)); JP[:] = REST[:, :3, 3] @ GL2BL.T; AM[:] = pose_mats(A_POSE)
+def outward(o, c):
+    """turn an open surface so that its front looks away from c"""
+    a = sum((Vector(p.center) - Vector(c)).dot(p.normal) * p.area for p in o.data.polygons)
+    if a < 0: o.data.flip_normals()
+    return o
 def keep_faces(o, fn):
     """delete faces whose centre fails fn(centres) -> bool array"""
     bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table(); c = np.array([f.calc_center_median()[:] for f in bm.faces]); ok = fn(c); bmesh.ops.delete(bm, geom=[f for f, k in zip(list(bm.faces), ok) if not k], context='FACES'); bm.to_mesh(o.data); bm.free(); o.data.update(); return o
@@ -38,6 +44,11 @@ class Suit:
             set_weights(o, W, BONES)
         smooth(o, angle); s.objs.append(o); return o
     def mesh(s, vfu, mat, w=None, name='x', sm=0, angle=40, fix=True): o = obj_from(name, vfu[0], vfu[1], vfu[2], mat); fix_winding(o) if fix else None; return s.add(o, w, sm, angle)
+    def plate(s, P, thick, mat, w=None, closed=False, inner=True, angle=35, sm=0, name='plate'):
+        """sheet of real thickness from an outer grid; without inner it is a skin whose front looks away from the middle of the body"""
+        q = merge(shell(np.asarray(P, float), thick, mat, closed, inner)); o = obj_from(name, *q); cleanup(o, 1e-5)
+        if not inner: outward(o, np.asarray(P).reshape(-1, 3).mean(0) if closed else [0, .02, np.asarray(P)[..., 2].mean()])
+        return s.add(o, w, sm, angle)
     def cloth(s, g, reach, o=None, rr=None, cc=None, mat=1, src=None):
         """bind a mesh to a Grid of cloth bones; without o the grid itself becomes the mesh"""
         own = o is None
@@ -93,7 +104,7 @@ class Suit:
         g = gbuffer(o, w, h, ('_h',)); g['AO'] = s.occlusion(o, w, h, ao, g['M'], tuple(double) + tuple(sheer)); g['E'] = np.clip(bake_edge(o, w, h, edge) * 3.5, 0, 1); f = g['fill']; p = g['P'][f]; n = len(p); log('baked; texels', n, 'per metre', round(math.sqrt(g['cov'].sum() / sum(q.area for q in o.data.polygons))))
         c = np.full((n, 3), 0.2, F32); r = np.ones(n, F32); m = np.zeros(n, F32); H = np.zeros(n, F32); al = np.ones(n, F32); yy, xx = np.nonzero(f); d = sum(q.area for q in o.data.polygons); den = math.sqrt(g['cov'].sum() / d)
         def put(sel, res, a=None): c[sel], r[sel], m[sel], H[sel] = res; (al.__setitem__(sel, a) if a is not None else None)
-        G = dict(p=p, mid=g['M'][f], ao=g['AO'][f], e=g['E'][f], n=g['N'][f], h=g['_h'][f], uv=np.stack([xx, yy], 1).astype(F32) / den, g=g); paint(G, put); c, r, m, H = finish(g, w, h, c, r, m, H, wet, salt, 3, up=np.array([0, 0, 1.0])); col, orm, nn = compose(g, w, h, c, r, m, H, nscale=1.0); log('painted')
+        G = dict(p=p, mid=g['M'][f], ao=g['AO'][f], e=g['E'][f], n=g['N'][f], h=g['_h'][f], salt=np.ones(n, F32), uv=np.stack([xx, yy], 1).astype(F32) / den, g=g); paint(G, put); c, r, m, H = finish(g, w, h, c, r, m, H, wet, salt, 3, up=np.array([0, 0, 1.0]), smul=G['salt']); col, orm, nn = compose(g, w, h, c, r, m, H, nscale=1.0); log('painted')
         A = np.ones((h, w), F32); A[f] = al; A = bleed(A, f); b = Glb(); T = [b.tex(tex_color(col, A if (double or sheer) else None, q=84)), b.tex(tex_data(shrink(orm, 2), 84)), b.tex(tex_normal(nn, 88))]; ms = [b.material(nm, *T)]; mid = np.rint(get_mat(o)).astype(int); sets = [~np.isin(mid, tuple(double) + tuple(sheer))]
         if double: ms.append(b.material(nm + '_cloth', *T, double=True, alpha='MASK', cut=alpha_cut)); sets.append(np.isin(mid, tuple(double)))
         if sheer: ms.append(b.material(nm + '_sheer', *T, double=True, alpha='BLEND')); sets.append(np.isin(mid, tuple(sheer)))

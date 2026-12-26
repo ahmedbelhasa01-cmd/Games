@@ -38,7 +38,7 @@ export interface MenuActions { start: () => void; resume: () => void; quit: () =
 export interface UiApi extends System {
   title: (show: boolean) => void; pause: (show: boolean) => void; rest: (show: boolean) => void; hud: (show: boolean) => void;
   banner: (k: 'death' | 'victory' | 'vigil' | 'recovered', hold?: number) => void; area: (name: string) => void; toast: (t: { title: string; sub?: string }) => void;
-  subtitle: (l: VoiceLine | null) => void; bossBar: (b: { name: string; sub?: string; hp: () => number; max: number } | null) => void; loading: (k: number, done?: boolean) => void; skipHint: (show: boolean, k?: number) => void; hint: (text: string | null) => void; menuOpen: boolean;
+  subtitle: (l: VoiceLine | null) => void; bossBar: (b: { name: string; sub?: string; hp: () => number; max: number } | null) => void; loading: (k: number, done?: boolean) => void; skipHint: (show: boolean, k?: number) => void; hint: (text: string | null) => void; menuOpen: boolean; /** area, banner, toast, hint and prompt go at once */ clearStage: () => void; /** run menus and timers on the caller's clock instead of their own */ tick: (dt: number) => void;
 }
 /** src/actors/wardrobe.ts : every dressed character and weapon, already re-materialled into the game's palette */
 export type CharacterId = 'player' | 'mourner' | 'drowned' | 'pallbearer' | 'ormund';

@@ -109,12 +109,12 @@ def bodice(nu=56, nv=16):
     R_ = np.array(R_); r = shell(R_); r[:, -1] = r[:, 0]; P = np.array(C_) + d[None] * (r + .007)[..., None]; p = sheet(P[::-1], CUV['bodice']); g = np.arange(nv * nu).reshape(nv, nu); g[:, -1] = g[:, 0]; p.grp = g.ravel()
     if (area_n(p) * (p.V - [0, 1.2, -.045])).sum() < 0: p.T = p.T[:, ::-1]
     bind(p); p.kind = 'bodice'; return p
-def mantle(side, nx=15, nf=26):
+def mantle(side, nx=16, nf=38):
     """a tarred shoulder cape, cut from sailcloth, stiff enough to stand off the arm"""
-    x = np.linspace(.040, .440 if side > 0 else .415, nx); a = sstep(.10, .25, x); L_ = limb(np.maximum(x, SHX[0])); cy, cz = mix(1.405, L_[:, 1], a), mix(-.055, L_[:, 2], a); f0, f1 = mix(1.92, 2.15, a), mix(-1.95, -2.30, a); R_, C_, D_ = [], [], []; rs = side * 3.3
+    x = np.linspace(.040, .470 if side > 0 else .440, nx); a = sstep(.10, .25, x); L_ = limb(np.maximum(x, SHX[0])); cy, cz = mix(1.405, L_[:, 1], a), mix(-.055, L_[:, 2], a); f0, f1 = mix(1.92, 2.15, a), mix(-1.95, -2.30, a); R_, C_, D_ = [], [], []; rs = side * 3.3
     for v in np.linspace(0, 1, nf): ph = f0 + (f1 - f0) * v; R_.append(ray_r(UPs, np.stack([x, cy, cz], 1), np.stack([x * 0, np.cos(ph), np.sin(ph)], 1), .02, .27, 80)); C_.append(np.stack([x, cy, cz], 1)); D_.append(np.stack([.10 * a, np.cos(ph), np.sin(ph)], 1))
-    R_, C_, D_ = map(np.array, (R_, C_, D_)); r = shell(R_, (3, 3), (1.5, 1.4), 'nearest'); v = np.linspace(0, 1, nf)[:, None]; e, h = (x - x[0]) / (x[-1] - x[0]), np.abs(v * 2 - 1); fold = np.sin(v * 31 + rs + 2.2 * np.sin(x * 9 + rs)) * .5 + np.sin(v * 17 + rs * 2 + x * 14) * .5
-    r = r + .017 + .040 * e ** 2.2 + .016 * h ** 3 + fold * (.003 + .013 * e ** 1.5); P = C_ + D_ * r[..., None]; P[..., 1] -= .012 * e ** 3 * (1 - h); q = sheet(np.transpose(P, (1, 0, 2)), CUV['mantle_l' if side > 0 else 'mantle_r'])
+    R_, C_, D_ = map(np.array, (R_, C_, D_)); r = shell(R_, (3, 3), (1.5, 1.4), 'nearest'); v = np.linspace(0, 1, nf)[:, None]; e, h = (x - x[0]) / (x[-1] - x[0]), np.abs(v * 2 - 1); fold = np.sin(v * 30 + rs + 2.2 * np.sin(x * 9 + rs)) * .55 + np.sin(v * 17 + rs * 2 + x * 14) * .6
+    r = r + .022 + .062 * e ** 1.8 + .020 * h ** 3 + fold * (.004 + .024 * e ** 1.3); P = C_ + D_ * r[..., None]; P[..., 1] -= .012 * e ** 3 * (1 - h); q = sheet(np.transpose(P, (1, 0, 2)), CUV['mantle_l' if side > 0 else 'mantle_r'])
     if (area_n(q) * (q.V - np.transpose(C_, (1, 0, 2)).reshape(-1, 3))).sum() < 0: q.T = q.T[:, ::-1]
     bind(q)
     if side < 0: q.xf(R=np.diag([-1.0, 1, 1])); q.w = [(swap(b), w) for b, w in q.w]

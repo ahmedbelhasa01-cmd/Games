@@ -29,9 +29,12 @@ def bake(a):
             L((164, 156, 138), sstep(-.1, .8, n1 + .5 * n2) * .6); L((96, 90, 88), sstep(.0, .7, n2 - .2 * n1) * .55); L((104, 74, 66), sstep(.05, .6, -k1 * 1.6 + .1) * .55); L((178, 170, 150), sstep(.06, .5, k1) * .5)  # wax over bone, livid hollows
             L((92, 58, 50), burn * .62); L((172, 146, 128), burn * sstep(.62, .95, scar) * .7); tar = sstep(.70, .93, Q[:, 0] + .10 * n1 + .05 * n2) * (kind != 'leg') + sstep(.9, 1.5, n2 * 1.4 + n1) * .5; L((24, 20, 18), tar * (.80 - .35 * sstep(.05, .4, k1)))
             if kind != 'leg': run = sstep(.15, .75, perlin(np.stack([Q[:, 0] * 60, Q[:, 1] * 5, Q[:, 2] * 60], 1), 31) + .35 * sstep(1.30, 1.50, Q[:, 1]) - .1) * (1 - sstep(.40, .60, Q[:, 0])) * sstep(1.1, 1.3, Q[:, 1]); L((66, 88, 78), run * .62)
-            else: L((38, 32, 27), sstep(.45, .02, Q[:, 1] + .08 * n1) * .75)
-            salt = sstep(.25, .8, up_ * .55 + n1 * .5 + n2 * .35 - .12) * (1 - tar * .6); L((190, 186, 174), salt * .55); L((40, 30, 27), sstep(.55, .0, ao) * .7); C *= (1 + .05 * n3 + .05 * n4)[:, None]
-            ro = .52 + .10 * n1 - .06 * sstep(.05, .5, k1) + .30 * salt + .12 * burn - .10 * np.clip(tar, 0, 1); a.C[y, x] = np.clip(C, 0, 1); a.O[y, x] = np.stack([np.clip(ao, .15, 1), np.clip(ro, .25, .97), np.zeros(len(Q))], 1); a.N[y, x] = np.stack([(G * Tn).sum(1), (G * Bt).sum(1), np.maximum((G * N).sum(1), .1)], 1); msz[y, x] = tex
+            else: L((52, 45, 38), sstep(1.0, .15, Q[:, 1] + .12 * n1 + .05 * n2) * .85); L((34, 28, 24), sstep(.2, .9, n2 + n1 * .5) * .6)
+            if kind == 'leg': # what is left of woollen hose, rotted open at the knee and shin
+                y_, kn = Q[:, 1], fbm(Q * [26, 11, 26] + 9, 4, 41); hol = sstep(.02, .10, kn + .55 * np.exp(-((y_ - .50) / .075) ** 2) * sstep(-.05, .02, Q[:, 2] + .03) + .75 * sstep(.40, .30, y_) - .34); ed = np.exp(-((hol - .5) / .28) ** 2); wv = np.sin(Q[:, 1] * 2600) * np.sin(np.arctan2(Q[:, 2] + .04, Q[:, 0] - .09) * 150); cl = 1 - hol; L((37, 34, 32), cl * .97); C *= (1 + cl * (.16 * wv + .22 * n1))[:, None]; L((92, 86, 74), ed * .5); L((112, 108, 96), cl * sstep(.35, .8, n2 + .4 * n1) * .35); H[y, x] += cl * .0012 + cl * (wv * .00012 + ridged(Q * [30, 90, 30], 3, 44) * .0012)
+            else: cl = 0
+            salt = sstep(.25, .8, up_ * .55 + n1 * .5 + n2 * .35 - .12) * (1 - tar * .6) * (1 - .7 * cl); L((190, 186, 174), salt * .55); L((40, 30, 27), sstep(.55, .0, ao) * .7); C *= (1 + .05 * n3 + .05 * n4)[:, None]
+            ro = .52 + .36 * cl + .10 * n1 - .06 * sstep(.05, .5, k1) + .30 * salt + .12 * burn - .10 * np.clip(tar, 0, 1); a.C[y, x] = np.clip(C, 0, 1); a.O[y, x] = np.stack([np.clip(ao, .15, 1), np.clip(ro, .25, .97), np.zeros(len(Q))], 1); a.N[y, x] = np.stack([(G * Tn).sum(1), (G * Bt).sum(1), np.maximum((G * N).sum(1), .1)], 1); msz[y, x] = tex
     # fine skin relief from the height map, islands first grown outwards so their borders stay clean
     lo = a.rect((0, SKIN_V0, 1, 1))[0]; sl = np.s_[lo - 6:]; ix = nd.distance_transform_edt(~done[sl], return_distances=False, return_indices=True); near = nd.binary_dilation(done[sl], iterations=10)
     for A in (a.C, a.N, a.O): B = A[sl]; B[near] = B[ix[0], ix[1]][near]
@@ -39,5 +42,5 @@ def bake(a):
 if __name__ == '__main__':
     import time; t0 = time.time(); a = Atlas(N_); k = N_ / 4096
     for nm, f in (('rope', lambda h, w: TG.rope(h, w, 7, lays=4, length=.20, r=.012)), ('wrap', lambda h, w: TG.linen(h, w, 8, .30 / w, .07 / h)), ('band', lambda h, w: TG.iron(h, w, 9, .45 / w, .06 / h, rust=.5, rivets=5, dentpx=70 * k))): h, w = a.size(BUV[nm]); a.put(BUV[nm], *f(h, w))
-    bake(a); print(round(time.time() - t0, 1), 's'); a.save('body', q=(88, 88, 84))
+    bake(a); print(round(time.time() - t0, 1), 's'); a.save('body', q=(86, 82, 74))
     if len(sys.argv) > 1: sheet_png(['body'], sys.argv[1], 700)

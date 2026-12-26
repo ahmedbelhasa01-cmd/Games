@@ -26,6 +26,12 @@ def nets(f, lo, hi, res):
     for a in range(3):
         b, d = (a + 1) % 3, (a + 2) % 3; s0 = [slice(None)] * 3; s1 = [slice(None)] * 3; s0[a] = slice(0, -1); s1[a] = slice(1, None); w = np.stack(np.nonzero(s[tuple(s0)] != s[tuple(s1)]), -1); w = w[(w[:, b] > 0) & (w[:, d] > 0) & (w[:, b] < c[b]) & (w[:, d] < c[d])]; A, B, C, D = g(w), g(w - e[b]), g(w - e[b] - e[d]), g(w - e[d]); ins = s[w[:, 0], w[:, 1], w[:, 2]]; q = np.where(ins[:, None], np.stack([A, B, C, D], -1), np.stack([D, C, B, A], -1)); F.append(np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]]))
     return P, np.concatenate(F)
+def largest(P, F):
+    """drops crumbs that float off the main body"""
+    from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components
+    n, l = connected_components(coo_matrix((np.ones(len(F) * 2), (np.r_[F[:, 0], F[:, 1]], np.r_[F[:, 1], F[:, 2]])), (len(P), len(P))), False)
+    if n == 1: return P, F
+    k = np.argmax(np.bincount(l)); F = F[l[F[:, 0]] == k]; u, i = np.unique(F, return_inverse=True); return P[u], i.reshape(-1, 3)
 def grad(f, P, e=0.004): return nrm(np.stack([f(P + d) - f(P - d) for d in np.eye(3) * e], -1))
 def decimate(P, F, tris):
     import bpy
@@ -38,9 +44,9 @@ def boxsplit(P, N, F, til, extra=None):
     return r
 def solid(name, f, lo, hi, res, tris, mat='ashlar', key='', soft=0.004):
     """mesh of an SDF as a template dict; hollows go to 0 in the face channel"""
-    h = hashlib.md5((name + inspect.getsource(f) + str((lo, hi, res, tris, mat, key, soft))).encode()).hexdigest()[:12]; fn = f'{CACHE}/{name}_{h}.pkl'
+    h = hashlib.md5(('2' + name + inspect.getsource(f) + str((lo, hi, res, tris, mat, key, soft))).encode()).hexdigest()[:12]; fn = f'{CACHE}/{name}_{h}.pkl'
     if os.path.exists(fn): return pickle.load(open(fn, 'rb'))
-    P, F = nets(f, lo, hi, res); P, F = decimate(P, F, tris); g = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]); N = grad(f, P, max(soft, res * 0.5))
+    P, F = largest(*nets(f, lo, hi, res)); P, F = decimate(P, F, tris); g = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]); N = grad(f, P, max(soft, res * 0.5))
     if np.einsum('ij,ij->', g, N[F[:, 0]]) < 0: F = F[:, ::-1]
     k = np.clip(1.0 + 1.6 * (f(P + N * 0.03) - 0.03) / 0.03, 0, 1); t = boxsplit(P, N, F, TILE.get(mat, 2), k); t['mat'] = mat; pickle.dump(t, open(fn, 'wb')); print('  sculpt', name, len(t['F'])); return t
 

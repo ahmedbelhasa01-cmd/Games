@@ -23,7 +23,7 @@ export const QUALITY: Record<Quality, Q> = {
 };
 const LITE: Q = { scale: 0.5, near: [1024, 512], far: 1024, taps: 4, search: 4, fog: [64, 36, 28, 2], ao: null, taa: false, bloom: 3 };
 export interface PipeOpts { quality?: Quality; /** cheapest settings that still show everything, for bots */ lite?: boolean; /** keep the canvas readable after a frame (tests, captures) */ preserve?: boolean; /** allow the render scale to drop to 0.7 when frames run long */ dynamicResolution?: boolean; /** false switches temporal anti-aliasing off whatever the quality */ temporal?: boolean; mood?: MoodId }
-interface Lamp extends LightHandle { flicker: number; k: number; on: boolean; seed: number; dead: boolean }
+interface Lamp extends LightHandle { flicker: number; haze: number; k: number; on: boolean; seed: number; dead: boolean }
 const HALTON = [[0, -1 / 6], [-0.25, 1 / 6], [0.25, -7 / 18], [-0.375, -1 / 18], [0.125, 5 / 18], [-0.125, -5 / 18], [0.375, 1 / 18], [-0.4375, 7 / 18]];
 
 export class RenderPipeline implements PipelineApi {
@@ -49,12 +49,13 @@ export class RenderPipeline implements PipelineApi {
     const q = (this.q = this.opts.lite ? LITE : QUALITY[k]); this.sun.size(q.near[0], q.near[1], Math.min(q.far, this.R.capabilities.maxTextureSize), q.taps, q.search); this.sun.dir(this.sunDir); this.fog.size(q.fog[0], q.fog[1], q.fog[2], q.fog[3]);
     if (q.ao) { const d = this.post.ao.defines!; if (d.SLICES !== q.ao[0] || d.STEPS !== q.ao[1]) { d.SLICES = q.ao[0]; d.STEPS = q.ao[1]; this.post.ao.needsUpdate = true; } } this.scaleNow = 1; this.hasHist = false;
   }
-  setMood(m: MoodId, seconds: number) { if (m === this.mood && this.t >= 1) return; this.mood = m; this.a = Object.fromEntries(Object.entries(this.look).map(([k, v]) => [k, v.slice()])); this.b = flat(LOOKS[m]); this.t = seconds > 0 ? 0 : 1; this.dur = seconds; if (seconds <= 0) { this.eye = this.b.exposure[0]; blend(this.b, this.b, 1, this.look); this.painted = this.lit = -1; } }
+  setMood(m: MoodId, seconds: number) { if (m === this.mood && this.t >= 1) return; this.mood = m; if (m === 'cloister' || m === 'nave') seconds = Math.min(seconds, 1.2); /* stepping out of the glare: eyes need about a second */ this.a = Object.fromEntries(Object.entries(this.look).map(([k, v]) => [k, v.slice()])); this.b = flat(LOOKS[m]); this.t = seconds > 0 ? 0 : 1; this.dur = seconds; if (seconds <= 0) { this.eye = this.b.exposure[0]; blend(this.b, this.b, 1, this.look); this.painted = this.lit = -1; } }
   /** ground fog, replacing the default pools */
   setFogAreas(a: FogArea[]) { this.fog.areas(a); }
   resize(w: number, h: number, dpr: number) { this.R.setPixelRatio(1); this.R.setSize(Math.round(w * dpr), Math.round(h * dpr), false); const s = this.R.domElement.style; s.width = w + 'px'; s.height = h + 'px'; }
-  light(o: { pos: Vector3; color: number; intensity: number; radius: number; flicker?: number }): LightHandle {
-    const l: Lamp = { pos: o.pos.clone(), color: o.color, intensity: o.intensity, radius: o.radius, flicker: o.flicker ?? 0, k: 0, on: false, seed: Math.random() * 100, dead: false, free: () => { l.dead = true; } }; this.lamps.push(l); return l;
+  /** haze: how much of the light the air around it catches (1 = a lamp in mist) */
+  light(o: { pos: Vector3; color: number; intensity: number; radius: number; flicker?: number; haze?: number }): LightHandle {
+    const l: Lamp = { pos: o.pos.clone(), color: o.color, intensity: o.intensity, radius: o.radius, flicker: o.flicker ?? 0, haze: o.haze ?? 1, k: 0, on: false, seed: Math.random() * 100, dead: false, free: () => { l.dead = true; } }; this.lamps.push(l); return l;
   }
   info() { const r = this.R.info; return { calls: r.render.calls, tris: r.render.triangles, textures: r.memory.textures }; }
 
@@ -99,7 +100,7 @@ export class RenderPipeline implements PipelineApi {
   private uniformsFor() {
     const L = this.look, k = L.sunI[0]; setG(1, L.sun[0] * k, L.sun[1] * k, L.sun[2] * k, 0.013); setG(6, L.fill[0] * L.fillI[0], L.fill[1] * L.fillI[0], L.fill[2] * L.fillI[0], 26); setG(7, L.edge[0], L.dark[0], this.frame % 8, 0.3);
     setG(10, L.amb[0] * L.ambI[0], L.amb[1] * L.ambI[0], L.amb[2] * L.ambI[0], L.fogSun[0]); setG(17, L.back[0] * L.backI[0], L.back[1] * L.backI[0], L.back[2] * L.backI[0]); setG(12, L.g[0], 0.32, L.gMix[0], L.cap[0]); setG(21, L.fog[0], L.fogH[0], 0, L.pool[0]);
-    const e = L.ember[0] * (0.85 + 0.15 * Math.sin(this.time * 1.7) * Math.sin(this.time * 0.63)); this.ember = e; setG(22, 1.5 * e, 0.3 * e, 0.055 * e); G[23 * 4] = 0.02; G[23 * 4 + 1] = 0.62; setG(25, L.veil[0], 0, 0); setG(18, this.time * 0.22, -this.time * 0.5, 0, 109);
+    const e = L.ember[0] * (0.85 + 0.15 * Math.sin(this.time * 1.7) * Math.sin(this.time * 0.63)); this.ember = e; setG(22, 1.5 * e, 0.3 * e, 0.055 * e); G[23 * 4] = 0.02; G[23 * 4 + 1] = 0.62; setG(25, L.veil[0], L.fill[0] * L.sky[0], L.fill[1] * L.sky[0], L.fill[2] * L.sky[0]); const fo = this.focus && this.focus.distanceToSquared(this.camPos) < 400 ? this.focus : null; setG(24, fo?.x ?? 0, fo?.y ?? 0, fo?.z ?? 0, fo ? 1 : 0); setG(18, this.time * 0.22, -this.time * 0.5, 0, 109);
     this.sun.near.color.setRGB(L.sun[0], L.sun[1], L.sun[2], LinearSRGBColorSpace); this.sun.near.intensity = k; this.scene.environmentIntensity = L.env[0]; G[3] = this.time;
   }
   private lampsFor(dt: number) {
@@ -108,7 +109,7 @@ export class RenderPipeline implements PipelineApi {
     for (let i = 0; i < this.lamps.length; i++) { const l = this.lamps[i]; l.on = !l.dead && i < MAX_LIGHTS; l.k = dt > 0 ? l.k + ((l.on ? 1 : 0) - l.k) * (1 - Math.exp(-dt * 14)) : l.on ? 1 : 0; }
     for (let i = 0; i < MAX_LIGHTS; i++) {
       const s = this.slots[i], l = this.lamps[i]; if (!l || l.k < 0.005) { s.intensity = 0; s.distance = 0.01; this.lc[i * 4 + 3] = 0; continue; } const T = this.time * 9 + l.seed, f = 1 + l.flicker * (Math.sin(T) * 0.5 + Math.sin(T * 2.37 + 1.3) * 0.3 + Math.sin(T * 0.31) * 0.2); const I = l.intensity * l.k * Math.max(0, f); s.position.copy(l.pos); s.color.setHex(l.color); s.intensity = I; s.distance = l.radius; s.updateMatrixWorld();
-      this.lp.set([l.pos.x, l.pos.y, l.pos.z, l.radius], i * 4); this.lc[i * 4 + 3] = I * 0.07; const k = I / (9 + l.pos.distanceToSquared(c)); r += s.color.r * k; g += s.color.g * k; b += s.color.b * k; w += k;
+      this.lp.set([l.pos.x, l.pos.y, l.pos.z, l.radius], i * 4); this.lc[i * 4 + 3] = I * 0.07 * l.haze; const k = (I * l.haze) / (9 + l.pos.distanceToSquared(c)); r += s.color.r * k; g += s.color.g * k; b += s.color.b * k; w += k;
     }
     // haze keeps a single tint for all local light: the arena's embers win while they burn
     const e = this.ember * 0.05; setG(11, (r + 1.0 * e) / (w + e), (g + 0.16 * e) / (w + e), (b + 0.028 * e) / (w + e));
@@ -123,7 +124,7 @@ export class RenderPipeline implements PipelineApi {
     const e = rc.matrixWorld.elements; this.camPos.set(e[12], e[13], e[14]); const j = temporal ? HALTON[this.frame % 8] : [0, 0]; rc.projectionMatrix.elements[8] -= (2 * j[0]) / w; rc.projectionMatrix.elements[9] -= (2 * j[1]) / h; rc.projectionMatrixInverse.copy(rc.projectionMatrix).invert();
     const th = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom, tanh = [th * cam.aspect, th]; setG(15, w, h, cam.near, cam.far); setG(16, e[12], e[13], e[14]); G[7 * 4 + 2] = temporal ? this.frame % 8 : 0; shared.kDepth.value = b.scene.depthTexture;
     // 1 shadows
-    const auto = this.scene.matrixWorldAutoUpdate; this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false; this.sun.follow(rc, this.focus); this.sun.request(); R.setRenderTarget(this.tiny); R.render(this.scene, this.none); this.sun.reduce();
+    const auto = this.scene.matrixWorldAutoUpdate; this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false; this.sun.follow(rc, this.focus && this.focus.distanceToSquared(this.camPos) < 400 ? this.focus : null); this.sun.request(); R.setRenderTarget(this.tiny); R.render(this.scene, this.none); this.sun.reduce();
     // 2 haze cells
     const ember = this.ember; this.fog.render(rc, [0, 0, 0, ember * 0.32]);
     // 3 the scene

@@ -33,7 +33,7 @@ class Atlas:
         y0, y1, x0, x1 = s.rect(g); h, w = y1 - y0, x1 - x0; pt, pb, pl, pr = min(pad, y0), min(pad, s.n - y1), min(pad, x0), min(pad, s.n - x1); sl = (slice(y0 - pt, y1 + pb), slice(x0 - pl, x1 + pr)); e = lambda a: np.pad(a, ((pt, pb), (pl, pr)) + ((0, 0),) * (a.ndim - 2), mode='edge'); b = lambda v: np.broadcast_to(np.asarray(v, F), (h, w))
         s.C[sl] = e(np.clip(C, 0, 1)); s.N[sl] = e(N); s.O[sl] = e(np.stack([np.clip(b(ao), 0, 1), np.clip(b(ro), .04, 1), np.clip(b(me), 0, 1)], -1))
         if A is not None: s.A[sl] = e(A)
-    def save(s, name, alpha=False, q=(90, 92, 86), size=None):
+    def save(s, name, alpha=False, q=(88, 84, 74), size=None):
         from PIL import Image; T = lambda a: (np.clip(a, 0, 1) * 255 + .5).astype(np.uint8); os.makedirs(OUT, exist_ok=True); n = s.N / (np.linalg.norm(s.N, axis=-1, keepdims=True) + 1e-9); C = T(s.C); C = np.dstack([C, T(s.A)]) if alpha else C; tot = 0
         for k, im, qq in (('c', C, q[0]), ('n', T(n * .5 + .5), q[1]), ('m', T(s.O), q[2])):
             i = Image.fromarray(im); i = i.resize((size, size), Image.LANCZOS) if size else i; fn = os.path.join(OUT, f'{name}_{k}.webp'); i.save(fn, quality=qq, method=4, exact=alpha); tot += os.path.getsize(fn)
