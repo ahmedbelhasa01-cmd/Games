@@ -29,6 +29,14 @@ def bvh(objs):
 def outer(tree, c, d, far=0.6, near=0.0):
     """distance from c to the outermost surface along d"""
     c = Vector(c); d = Vector(d).normalized(); h = tree.ray_cast(c + d * far, -d, far - near); return far - h[3] if h[0] is not None else None
+def outer_x(tree, c, d, far=0.6, limit=0.3):
+    """outer(), but slides toward the middle of the body until something is hit"""
+    c = np.array(c, float)
+    for _ in range(12):
+        h = outer(tree, c, d, far)
+        if h is not None: return h
+        c[0] *= 0.93
+    return 0.08
 def ring_on(tree, c, n, off=0.004, seg=40, far=0.4, start=None, r0=0.1, sm=1.5):
     """closed loop lying on the body where the plane (c, n) cuts it"""
     n = np.asarray(n, float); n /= np.linalg.norm(n); u = np.array(start if start is not None else [0, -1, 0], float); u -= n * (u @ n); u /= np.linalg.norm(u); w = np.cross(n, u); r = []

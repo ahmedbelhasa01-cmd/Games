@@ -14,11 +14,12 @@ export function opening(f: Flow): Scene {
     release: 2.2, letterbox: true,
     shots: [
       { dur: 8.5, dip: 1.6, sway: 0.003, from: { p: [-2.6, 1.2, 12], at: [0.6, 12, 90], fov: 34 }, to: { p: [-1.8, 2.6, 17], at: [0.3, 17, 110], fov: 30 } },
-      { dur: 7.5, dip: 0.5, from: { p: at(A.greatsword.pos, 7.2, 0.5, -6.4), at: at(A.greatsword.pos, -0.5, 1.4, 2), fov: 36 }, to: { p: at(A.greatsword.pos, 5.2, 0.8, -6.9), at: at(A.greatsword.pos, -0.5, 1.6, 3), fov: 34 } },
+      { dur: 7.5, dip: 0.5, from: { p: at(A.greatsword.pos, 4.6, 0.35, -4.9), at: at(A.greatsword.pos, -0.8, 1.1, 1.2), fov: 38 }, to: { p: at(A.greatsword.pos, 3.4, 0.55, -5.2), at: at(A.greatsword.pos, -0.5, 1.5, 1.6), fov: 34 } },
       { dur: 7.5, dip: 0.5, from: { p: at(A.d1.pos, 3.2, 1.0, -9), at: at(A.d1.pos, -1.5, 3.4, 6), fov: 38 }, to: { p: at(A.d1.pos, 1.6, 2.2, -8), at: at(A.d1.pos, -1.5, 3.8, 6), fov: 36 } },
       { dur: 8.5, dip: 0.6, from: { p: at(ar, 5.5, 0.5, 1.5), at: at(boss.pos, 0.2, 2.4, 0), fov: 34 }, to: { p: at(ar, 3.4, 0.9, 3.6), at: at(boss.pos, 0.1, 3.2, 0), fov: 30 }, tick: u => { boss.cineGlow = 0.08 + 0.5 * u * u; } },
-      { dur: 4.6, dip: 0.9, on: () => { boss.cineGlow = 0.1; }, from: { p: at(wake, 1.15, 0.28, 0.6), at: at(wake, 0, 0.18, -1.2), fov: 32 }, to: { p: at(wake, 0.9, 0.34, 0.45), at: at(wake, 0, 0.2, -1.2), fov: 30 } },
-      { dur: 5.2, on: rise, ease: 1, from: { p: at(wake, 0.9, 0.34, 0.45), at: at(wake, 0, 0.2, -1.2), fov: 30 }, to: { p: at(wake, 1.7, 1.35, -2.1), at: at(wake, 0, 1.25, 2.4), fov: 44 } },
+      // low behind the head, looking out: the body is a dark shape against the light it has to walk into
+      { dur: 4.6, dip: 0.9, on: () => { boss.cineGlow = 0.1; }, from: { p: at(wake, -1.35, 0.2, -2.75), at: at(wake, 0.1, 0.42, -0.6), fov: 34 }, to: { p: at(wake, -1.15, 0.24, -2.85), at: at(wake, 0.12, 0.46, -0.6), fov: 33 } },
+      { dur: 5.2, on: rise, ease: 1, from: { p: at(wake, -1.15, 0.24, -2.85), at: at(wake, 0.12, 0.46, -0.6), fov: 33 }, to: { p: at(wake, -0.55, 1.5, -2.95), at: at(wake, 0.05, 1.3, 2.4), fov: 46 } },
     ],
     voice: [{ t: 1.6, id: 'nar_1' }, { t: 9.2, id: 'nar_2' }, { t: 16.8, id: 'nar_3' }, { t: 24.4, id: 'nar_4' }, { t: 32.6, id: 'nar_5' }, { t: 37.4, id: 'nar_6' }],
     end: skipped => { boss.cineGlow = 0.1; if (skipped) { p.anim.act = null; p.anim.inert.reset(); p.teleport(wake, A.wake.yaw); } else p.anim.stop(0.35); p.anim.offIKTarget = p.anim.grip?.off !== undefined ? 1 : 0; g.cam.snap(A.wake.yaw); f.begin(); },

@@ -1,5 +1,5 @@
 // Ormund, the Bell-Worn: skinning, helper joints, hanging weights, cloth and ember state on top of tools/blender/ormund/*.py.
-import { Bone, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Matrix4, Mesh, MeshDepthMaterial, MeshStandardMaterial, NoColorSpace, Object3D, Quaternion, RGBADepthPacking, SkinnedMesh, Skeleton, Sphere, SRGBColorSpace, Texture, TextureLoader, Vector3, type WebGLProgramParametersWithUniforms } from 'three';
+import { Bone, DoubleSide, FrontSide, Group, Matrix4, Mesh, MeshDepthMaterial, MeshStandardMaterial, NoColorSpace, Object3D, Quaternion, RepeatWrapping, RGBADepthPacking, SkinnedMesh, Skeleton, Sphere, SRGBColorSpace, Texture, TextureLoader, Vector3, type WebGLProgramParametersWithUniforms } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ClipLibrary } from '../anim/clips';
 import type { Rig } from '../anim/rig';
@@ -7,11 +7,11 @@ import type { BossModel } from '../game/contracts';
 import { clamp, clamp01, damp, smooth } from '../core/math';
 import type { Actor } from './actor';
 import { Cloth, type CapsuleSpec, type ClothSpec } from './cloth';
-import { ormundTweak } from './ormund-rig';
+import { ORMUND_SCALE, ormundTweak } from './ormund-rig';
 
 type Side = 'l' | 'r'; const SIDES: Side[] = ['l', 'r'];
 interface StrandDef { name: string; anchor: string; pts: [number, number, number][]; bones: string[]; r: number[]; m: number[]; bell: number }
-interface Extras { cloth: ClothSpec[]; strands: StrandDef[]; bell: { pos: [number, number, number]; tilt: number; roll: number }; hand: number }
+interface Extras { cloth: ClothSpec[]; strands: StrandDef[]; bell: { pos: [number, number, number]; tilt: number; roll: number; k: number }; hand: number }
 /** how far the smoulder has eaten into the hem: > 0 is gone */
 const HEM = 'float hemField(){ return uHeat <= 0. ? -1. : vFx.x + (on(vRest * 26.) * .65 + on(vRest * 83.) * .35) * .26 - (1.27 - .20 * uHeat); }';
 export interface OrmundModel extends BossModel {
@@ -85,12 +85,15 @@ const EMIT: Record<string, string> = {
 export async function loadOrmund(lib: ClipLibrary, onProgress?: (k: number) => void): Promise<OrmundKit> {
   const g = await new GLTFLoader().loadAsync('./models/ormund/ormund.glb', e => e.total && onProgress?.((e.loaded / e.total) * 0.5)); const ex = g.userData as Extras; onProgress?.(0.5);
   const src = new Map<string, Mesh>(); g.scene.traverse(o => { if ((o as Mesh).isMesh) src.set(o.name, o as Mesh); });
-  onProgress?.(1);
-  const mat = (kind: 'body' | 'cloth' | 'bell' | 'gear') => new MeshStandardMaterial({ vertexColors: true, roughness: kind === 'body' ? 0.6 : 0.75, metalness: kind === 'bell' || kind === 'gear' ? 0.6 : 0, side: kind === 'cloth' ? DoubleSide : 0 });
+  // one colour (+ alpha), normal and occlusion/roughness/metal map per material
+  type Kind = 'body' | 'cloth' | 'bell' | 'gear'; const KINDS: Kind[] = ['body', 'cloth', 'bell', 'gear'], maps = {} as Record<Kind, { c: Texture; n: Texture; m: Texture }>; let got = 0; const tl = new TextureLoader();
+  await Promise.all(KINDS.flatMap(k => { maps[k] = {} as never; return (['c', 'n', 'm'] as const).map(async t => { const x = await tl.loadAsync(`./models/ormund/${k}_${t}.webp`); x.flipY = false; x.wrapS = x.wrapT = RepeatWrapping; x.anisotropy = 8; x.colorSpace = t === 'c' ? SRGBColorSpace : NoColorSpace; maps[k][t] = x; onProgress?.(0.5 + (0.5 * ++got) / 12); }); }));
+  const mat = (kind: Kind) => { const m = maps[kind]; return new MeshStandardMaterial({ vertexColors: true, map: m.c, normalMap: m.n, aoMap: m.m, roughnessMap: m.m, metalnessMap: m.m, roughness: 1, metalness: 1, side: kind === 'cloth' ? DoubleSide : FrontSide, alphaTest: kind === 'cloth' ? 0.5 : 0, envMapIntensity: 1 }); };
   // rest skeleton in model space, shared by every instance
   const R = lib.rig, H = ex.hand, nb = R.names.length; const T0 = R.names.map((n, i) => { const t = new Vector3(...(R.restT[i] as [number, number, number])); ormundTweak(n, t); return t; }), Q0 = R.names.map((_, i) => new Quaternion(...(R.restR[i] as [number, number, number, number])));
   const bone = (n: string) => R.names.indexOf(n);
 
+  const clapFx = newFx(); // the maul burns with him
   const create = (): OrmundModel => {
     const root = new Group(); root.name = 'ormund'; const byName = new Map<string, Bone>(); const mk = (n: string, parent: Object3D, t?: Vector3, q?: Quaternion) => { const b = new Bone(); b.name = n; if (t) b.position.copy(t); if (q) b.quaternion.copy(q); parent.add(b); byName.set(n, b); return b; };
     const bones: Bone[] = []; R.names.forEach((n, i) => { const b = (bones[i] = mk(n, R.parent[i] < 0 ? root : bones[R.parent[i]], T0[i], Q0[i])); if (n === 'hand_l' || n === 'hand_r') b.scale.setScalar(H); });
@@ -103,7 +106,7 @@ export async function loadOrmund(lib: ClipLibrary, onProgress?: (k: number) => v
     for (const [name, kind] of [['body', 'body'], ['cloth', 'cloth'], ['bell', 'bell'], ['gear', 'gear']] as const) {
       const m = src.get(name); if (!m) continue; const mt = mat(kind); patch(mt, fx, kind); own.push(mt); const sm = new SkinnedMesh(m.geometry, mt); sm.name = 'ormund_' + name; sm.frustumCulled = false; sm.boundingSphere = new Sphere(new Vector3(0, 1, 0), 3); sm.castShadow = sm.receiveShadow = true;
       const names = (m.userData.bones as string[]) ?? []; const bs = names.map(n => { const b = byName.get(n); if (!b) throw new Error('ormund: bone ' + n); return b; }); sm.bind(new Skeleton(bs, bs.map(b => b.matrixWorld.clone().invert())), new Matrix4()); root.add(sm); meshes.push(sm); if (name === 'bell') { bellMesh = sm; sm.updateMorphTargets(); }
-      const dm = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: mt.side }); patch(dm, fx, kind, true); own.push(dm); sm.customDepthMaterial = dm;
+      const dm = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: mt.side }); if (kind === 'cloth') { dm.map = mt.map; dm.alphaTest = 0.5; } patch(dm, fx, kind, true); own.push(dm); sm.customDepthMaterial = dm;
     }
 
     // ---- state
@@ -174,15 +177,18 @@ export async function loadOrmund(lib: ClipLibrary, onProgress?: (k: number) => v
     };
     const model: OrmundModel = {
       root, bones, meshes, tweak: ormundTweak, update, heat: 0, glowPos: (o = new Vector3()) => o.copy(glowP), settle: () => { st.dirty = true; },
-      dissolve: k => { fx.ash.value = clamp01(k); for (const m of meshes) m.visible = k < 1; }, flash: k => { st.flash = Math.max(st.flash, k); }, glow: k => { st.glowT = clamp01(k); },
+      dissolve: k => { fx.ash.value = clapFx.ash.value = clamp01(k); for (const m of meshes) m.visible = k < 1; }, flash: k => { st.flash = Math.max(st.flash, k); }, glow: k => { st.glowT = clamp01(k); },
       phase: (p, seconds) => { st.phase = p; st.heatT = p === 2 ? 1 : 0; st.heatRate = seconds > 0 ? 1 / seconds : 1e6; if (seconds <= 0) st.heat = st.heatT; for (const s of strands) { const want = p === 2 && SHED.includes(s.d.name); if (want && !s.free) { s.free = true; s.freeT = 0; } else if (!want && s.free) { s.free = false; st.dirty = true; } } },
       toll: k => { st.tollK = Math.max(k, st.tollK * Math.exp(-st.tollT * 2.2)); st.tollT = 0; rv.z += 0.9 * k * (r.z >= 0 ? -1 : 1); rv.x -= 0.5 * k; },
       dispose: () => own.forEach(m => m.dispose()),
     };
     return model;
   };
-  const clapper = () => { const o = new Group(); const m = src.get('clapper')!; const c = new Mesh(m.geometry, mat('gear')); c.castShadow = c.receiveShadow = true; o.add(c); return o; };
-  const bellProp = () => { const o = new Group(); const m = src.get('bell')!; const c = new Mesh(m.geometry, mat('bell')); c.castShadow = c.receiveShadow = true; o.add(c); return o; };
+  const clapper = () => { const o = new Group(), mt = mat('gear'), dm = new MeshDepthMaterial({ depthPacking: RGBADepthPacking }); patch(mt, clapFx, 'gear'); patch(dm, clapFx, 'gear', true); const c = new Mesh(src.get('clapper')!.geometry, mt); c.customDepthMaterial = dm; c.castShadow = c.receiveShadow = true; o.name = 'ormund_clapper'; o.add(c); return o; };
+  const bellProp = () => {
+    const o = new Group(), mt = mat('bell'); patch(mt, newFx(), 'bell'); const c = new Mesh(src.get('bell')!.geometry, mt); c.updateMorphTargets(); if (c.morphTargetInfluences?.length) c.morphTargetInfluences[0] = 1; c.castShadow = c.receiveShadow = true; const b = ex.bell;
+    c.applyMatrix4(new Matrix4().compose(new Vector3(...b.pos), new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), b.roll).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), b.tilt)), new Vector3(1, 1, 1)).invert()); o.name = 'ormund_bell'; o.scale.setScalar(ORMUND_SCALE); o.add(c); return o;
+  };
   return { create, clapper, bellProp };
 }
 /** what falls off him when he starts to burn */
@@ -196,4 +202,3 @@ const CLOTH_TUNE: Record<string, Partial<ClothSpec>> = {
   scap: { gravity: 9.8, damp: 1.4, drag: 1.0, bend: 0.3, shear: 0.5, carry: 0.25, iterations: 5, skinT: 0.022 },
   shroud: { gravity: 9.8, damp: 1.2, drag: 1.3, bend: 0.12, shear: 0.35, carry: 0.2, iterations: 5, skinT: 0.012 },
 };
-void BufferAttribute; void BufferGeometry; void Color; void NoColorSpace; void SRGBColorSpace; void Texture; void TextureLoader; void damp;

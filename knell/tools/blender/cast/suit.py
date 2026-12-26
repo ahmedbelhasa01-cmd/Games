@@ -11,6 +11,9 @@ def keep_faces(o, fn):
     """delete faces whose centre fails fn(centres) -> bool array"""
     bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table(); c = np.array([f.calc_center_median()[:] for f in bm.faces]); ok = fn(c); bmesh.ops.delete(bm, geom=[f for f, k in zip(list(bm.faces), ok) if not k], context='FACES'); bm.to_mesh(o.data); bm.free(); o.data.update(); return o
 def decimate(o, target): n = tris(o); return modify(o, 'DECIMATE', ratio=min(1.0, target / n), use_collapse_triangulate=True) if n > target else o
+def around(c, C, L, k=.12):
+    """hem coordinate of a closed garment without a seam"""
+    c = np.asarray(c, float); return np.minimum(c, C - c) / C * L * 1.0 + k * np.sin(c / C * 2 * math.pi)
 def hem(o, hx, hy, hs=None):
     """_h: metres along the hem, metres above it, metres from the side edge. Painters cut rags with it"""
     n = len(o.data.vertices); vattr(o, '_h', np.stack([np.broadcast_to(hx, (n,)), np.broadcast_to(hy, (n,)), np.broadcast_to(9.0 if hs is None else hs, (n,))], 1), 'FLOAT_VECTOR')
@@ -53,7 +56,7 @@ class Suit:
     def wrap(s, tree, a, b, t0, t1, turns, w, seed, mat, cross=False, off=0.0025, thick=0.0026, seg=12): A, B = jp(a), jp(b); return s.mesh(spiral(tree, A + (B - A) * t0, A + (B - A) * t1, turns, w, off, thick, seg, seed=seed, cross=cross), mat, None, 'wrap', 1)
     def panel(s, tree, pre, xs, front, z, L, mat, amp=.010, seed=0, cols=5, rows=6, flare=.03, off=.018, yc=.03, drop=.10, fine=(17, 13), pleats=2.4, reach=None, hem_=None, **kw):
         """torn cloth hanging from the hips (or anywhere on the trunk) at height z between xs"""
-        d = [0, -1 if front else 1, 0]; tp = [(x, yc + d[1] * (outer(tree, (x, yc, z), d, .4) + off), z - drop * abs(x)) for x in xs]; P = cape_grid(*fine, tp, L, amp=amp, pleats=pleats, flare=flare, hem=hem_); opt = dict(back=0.05, gravity=9.8, bend=.25, drag=.8, carry=.55, skinT=.022); opt.update(kw); g = Grid(pre, P, rows, cols, **opt); RE = reach or [0, .03, .12, .3, .6, 1, 1.4, 1.8, 2.2, 2.6]; o = s.cloth(g, lambda i, j: RE[i], mat=mat); r, c = attr_rc(o); R, K = fine; W = abs(xs[-1] - xs[0]); hem(o, c / (K - 1) * W + seed, (R - 1 - r) / (R - 1) * L, np.minimum(c, K - 1 - c) / (K - 1) * W); return o
+        d = [0, -1 if front else 1, 0]; tp = [(x, yc + d[1] * (outer_x(tree, (x, yc, z), d, .4) + off), z - drop * abs(x)) for x in xs]; P = cape_grid(*fine, tp, L, amp=amp, pleats=pleats, flare=flare, hem=hem_); opt = dict(back=0.05, gravity=9.8, bend=.25, drag=.8, carry=.55, skinT=.022); opt.update(kw); g = Grid(pre, P, rows, cols, **opt); RE = reach or [0, .03, .12, .3, .6, 1, 1.4, 1.8, 2.2, 2.6]; o = s.cloth(g, lambda i, j: RE[i], mat=mat); r, c = attr_rc(o); R, K = fine; W = abs(xs[-1] - xs[0]); hem(o, c / (K - 1) * W + seed, (R - 1 - r) / (R - 1) * L, np.minimum(c, K - 1 - c) / (K - 1) * W); return o
     def chain(s, pre, P, reach, src=None, **kw):
         """a string of cloth bones along P; bind things to it with rigid_cloth(o, pre, i) or cord()"""
         P = np.asarray(P, float); s.cb += [f'{pre}_{i}' for i in range(len(P))]; s.cp += list(P); t = obj_from('_c', P, []); W = transfer(t, src or s.src).astype(float); delete(t); od = np.argsort(-W, 1)[:, :4]; w = np.take_along_axis(W, od, 1); w[w < .02] = 0; w /= w.sum(1, keepdims=True); W2 = np.zeros_like(W); np.put_along_axis(W2, od, w, 1); T = unpose(P, W2); us = sorted(set(od[w > 0].tolist())); ix = {b: i for i, b in enumerate(us)}; f = lambda a, d=4: [round(float(x), d) for x in np.asarray(a).ravel()]
@@ -72,6 +75,13 @@ class Suit:
         u = uv_get(o); me = o.data; m = get_mat(o); lt = np.zeros(len(me.polygons), np.int32); me.polygons.foreach_get('loop_total', lt); lm = np.repeat(m, lt); k = np.ones(len(lm))
         for a, b in s.dens.items(): k[np.rint(lm) == a] = b
         uv_set(o, u * k[:, None] * [1.0, w / h]); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.pack_islands(rotate=True, margin_method='FRACTION', margin=0.0022, shape_method='CONCAVE'); bpy.ops.object.mode_set(mode='OBJECT')
+    def occlusion(s, o, w, h, dist, M, moving):
+        """cloth that moves must not leave its shadow on the body: bake both without the other"""
+        r = np.ones((h, w), F32); mid = np.rint(get_mat(o)).astype(int)
+        for on, d in ((~np.isin(mid, moving), dist), (np.isin(mid, moving), dist * .35)):
+            if not on.any(): continue
+            k = duplicate(o); bm = bmesh.new(); bm.from_mesh(k.data); bm.faces.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[f for f in bm.faces if not on[f.index]], context='FACES'); bm.to_mesh(k.data); bm.free(); o.hide_render = True; x = bake_ao(k, w, h, 20, d); q = np.isin(M, np.unique(mid[on])); r[q] = x[q]; o.hide_render = False; delete(k)
+        return r
     def build(s, paint, w=2048, h=2048, double=(), sheer=(), ao=0.22, salt=0.4, wet=0.4, edge=0.004, alpha_cut=0.5):
         """double: material ids drawn two-sided with a cut-out alpha; sheer: ids drawn blended as a second mesh"""
         w = int(w * RES); h = int(h * RES); nm = s.name
@@ -80,7 +90,7 @@ class Suit:
             for a in ('_r', '_c', 'sharp_face'):
                 if a in o.data.attributes: o.data.attributes.remove(o.data.attributes[a])
         s.man.hide_render = True; o = join(s.objs, nm); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4]); bm.to_mesh(o.data); bm.free(); s.pack(o, w, h); log(nm, 'tris', tris(o), 'bones', NB + len(s.cb))
-        g = gbuffer(o, w, h, ('_h',)); g['AO'] = bake_ao(o, w, h, 20, ao); g['E'] = np.clip(bake_edge(o, w, h, edge) * 3.5, 0, 1); f = g['fill']; p = g['P'][f]; n = len(p); log('baked; texels', n, 'per metre', round(math.sqrt(g['cov'].sum() / sum(q.area for q in o.data.polygons))))
+        g = gbuffer(o, w, h, ('_h',)); g['AO'] = s.occlusion(o, w, h, ao, g['M'], tuple(double) + tuple(sheer)); g['E'] = np.clip(bake_edge(o, w, h, edge) * 3.5, 0, 1); f = g['fill']; p = g['P'][f]; n = len(p); log('baked; texels', n, 'per metre', round(math.sqrt(g['cov'].sum() / sum(q.area for q in o.data.polygons))))
         c = np.full((n, 3), 0.2, F32); r = np.ones(n, F32); m = np.zeros(n, F32); H = np.zeros(n, F32); al = np.ones(n, F32); yy, xx = np.nonzero(f); d = sum(q.area for q in o.data.polygons); den = math.sqrt(g['cov'].sum() / d)
         def put(sel, res, a=None): c[sel], r[sel], m[sel], H[sel] = res; (al.__setitem__(sel, a) if a is not None else None)
         G = dict(p=p, mid=g['M'][f], ao=g['AO'][f], e=g['E'][f], n=g['N'][f], h=g['_h'][f], uv=np.stack([xx, yy], 1).astype(F32) / den, g=g); paint(G, put); c, r, m, H = finish(g, w, h, c, r, m, H, wet, salt, 3, up=np.array([0, 0, 1.0])); col, orm, nn = compose(g, w, h, c, r, m, H, nscale=1.0); log('painted')

@@ -92,7 +92,7 @@ def bonewall(W, p0, p1, y0, y1, area=None, seed=0, skulls=True):
     r = rng(600 + seed); p0, p1 = np.array(p0, float), np.array(p1, float); L = np.linalg.norm(p1 - p0); d = (p1 - p0) / L; n = np.array([-d[1], d[0]]); ni, nj = max(2, int((y1 - y0) / .16)) + 1, max(2, int(L / .22)) + 1; sg, yg = np.meshgrid(np.linspace(0, L, nj), np.linspace(y0, y1, ni)); edge = np.minimum(1, np.minimum(sg, L - sg) / .15) * np.minimum(1, (y1 - yg) / .1); z = (.05 * fbm(sg * 1.7 + seed, yg * 1.7, 3, 7) + .02) * edge; yg = yg + np.where(yg > y1 - .02, .09 * fbm(sg * 2.2, sg * 0 + seed, 2, 3), 0)
     G = np.stack([p0[0] + d[0] * sg + n[0] * z, yg, p0[1] + d[1] * sg + n[1] * z], -1); W.surf(G, 'bonewall', area, uv=np.stack([sg / 2 + r.random(), (yg - y0) / 2 + .02], -1), flip=False); yaw = math.atan2(n[0], n[1])
     if skulls:
-        sk = S.skull(150); s = .1
+        sk = S.skull(110); s = .1
         while s < L - .08:
             q = r.uniform(.92, 1.12); y = np.interp(s, np.linspace(0, L, nj), yg[-1]) + .10 * q
             if r.random() > .16: W.mesh(sk, (p0[0] + d[0] * s - n[0] * .06, y, p0[1] + d[1] * s - n[1] * .06), rotY(yaw + r.normal(0, .35)) @ rotX(r.normal(0, .12)) @ rotZ(r.normal(0, .2)), q, 'bone', area)

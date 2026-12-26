@@ -38,7 +38,7 @@ function ashDepth(src: MeshStandardMaterial, fx: Fx) {
 /** give a freshly cloned object its own burn state */
 function instance(root: Object3D, fx: Fx) {
   const own: Material[] = []; const seen = new Map<Material, MeshStandardMaterial>();
-  root.traverse(o => { const m = o as SkinnedMesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; const src = m.material as MeshStandardMaterial; let c = seen.get(src); if (!c) { c = src.clone(); dissolvable(c, fx); seen.set(src, c); own.push(c); } m.material = c; const d = ashDepth(c, fx); own.push(d); m.customDepthMaterial = d; if (m.isSkinnedMesh) fx.bind.value.copy(m.skeleton.boneInverses[0]); });
+  root.traverse(o => { const m = o as SkinnedMesh; if (!m.isMesh) return; const src = m.material as MeshStandardMaterial; m.castShadow = !src.transparent; m.receiveShadow = true; if (src.transparent) src.depthWrite = true; let c = seen.get(src); if (!c) { c = src.clone(); dissolvable(c, fx); seen.set(src, c); own.push(c); } m.material = c; const d = ashDepth(c, fx); own.push(d); m.customDepthMaterial = d; if (m.isSkinnedMesh) fx.bind.value.copy(m.skeleton.boneInverses[0]); });
   return own;
 }
 type OrmundKit = { create: () => BossModel; clapper?: () => Object3D };

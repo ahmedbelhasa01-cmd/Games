@@ -2,7 +2,7 @@
 r ambient occlusion (baked later), g height above the local floor / 2.55 m, b random per piece, a 1 on faces and 0 deep in the joints."""
 import math, numpy as np
 from dims import vnoise, fbm, sm
-TILE = dict(ashlar=3.0, flag=3.0, rock=2.5, wood=1.0, iron=1.0, bronze=1.0, bone=0.8, crust=1.6, silt=3.0, weed=1.0, bonewall=2.0)
+TILE = dict(ashlar=3.0, flag=3.0, rock=2.5, wood=1.0, iron=1.0, bronze=1.0, bone=0.8, crust=1.6, silt=3.0, weed=1.0, bonewall=2.0, cliff=2.5)
 def rng(seed): return np.random.default_rng(abs(int(seed)) + (100003 if seed < 0 else 0))    # seeds derived from coordinates may be negative
 def nrm(v): v = np.asarray(v, float); return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 def rotY(a): c, s = math.cos(a), math.sin(a); return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
@@ -11,14 +11,17 @@ def rotZ(a): c, s = math.cos(a), math.sin(a); return np.array([[c, -s, 0], [s, c
 class Buf:
     def __init__(s): s.P, s.N, s.U, s.C, s.F, s.n = [], [], [], [], [], 0
     def add(s, P, N, U, C, F):
+        U = np.asarray(U, float); U = U - np.floor(U.min(0)) if len(U) else U                    # keep tiles near the origin so 16 bits suffice
         P = np.asarray(P, np.float64).reshape(-1, 3)
         if not len(P) or not len(F): return
         n = len(P); s.P.append(P); s.N.append(np.asarray(N, float).reshape(-1, 3)); s.U.append(np.asarray(U, float).reshape(-1, 2)); C = np.asarray(C, float); s.C.append(np.broadcast_to(C, (n, 2)).copy() if C.ndim < 2 else C); s.F.append(np.asarray(F, np.int64).reshape(-1, 3) + s.n); s.n += n
     def get(s): return np.concatenate(s.P), nrm(np.concatenate(s.N)), np.concatenate(s.U), np.concatenate(s.C), np.concatenate(s.F)
 class World:
     """one buffer per (area, material); C holds (random, face) and the baker fills the rest"""
-    def __init__(s, seed=1): s.b = {}; s.r = rng(seed); s.hx = {}; s.area = 'A'; s.proxy = Buf(); s.inst = {}; s.cs = {}
-    def buf(s, mat, area=None): return s.b.setdefault((area or s.area, mat), Buf())
+    def __init__(s, seed=1): s.b = {}; s.r = rng(seed); s.hx = {}; s.area = 'A'; s.proxy = Buf(); s.inst = {}; s.cs = {}; s.course = False
+    def buf(s, mat, area=None):
+        mat = mat + '*' if mat in ('ashlar', 'rock') and not s.course else mat
+        return s.b.setdefault((area or s.area, mat), Buf())
     def tris(s): return {k: sum(len(f) for f in v.F) for k, v in s.b.items()}
     # ------------------------------------------------------------ chamfered hexahedra
     def hexa(s, K, flags, w, mat='ashlar', area=None, rnd=None):
@@ -33,11 +36,11 @@ class World:
         if R is not None: K = K @ np.asarray(R).T
         ww = np.full(8, float(w)) * s.r.uniform(0.7, 1.4, 8)
         if chip: hit = s.r.random(8) < chip; ww[hit] *= s.r.uniform(2, 5, hit.sum()); ww = np.minimum(ww, min(h) * 0.8)
-        s.hexa(K + np.asarray(c, float), flags, ww, mat, area, rnd)
+        s.hexa(K + np.asarray(c, float), flags, ww, mat + '*' if mat in ('ashlar', 'rock') else mat, area, rnd)
     def flush(s):
         ax = [1, 2, 4]
         for (area, mat, fl), L in s.hx.items():
-            K = np.stack([l[0] for l in L]); W = np.stack([l[1] for l in L])[..., None]; rn = np.array([l[2] for l in L]); m = len(L); til = TILE.get(mat, 2.0); fi = [f for f in range(6) if fl[f]]
+            K = np.stack([l[0] for l in L]); W = np.stack([l[1] for l in L])[..., None]; rn = np.array([l[2] for l in L]); m = len(L); til = TILE.get(mat.strip('*'), 2.0); fi = [f for f in range(6) if fl[f]]
             if not fi: continue
             det = np.einsum('ij,ij->i', np.cross(K[:, 1] - K[:, 0], K[:, 2] - K[:, 0]), K[:, 4] - K[:, 0]); bad = det <= 1e-9
             if bad.any(): s.bad = getattr(s, 'bad', 0) + int(bad.sum()); K, W, rn = K[~bad], W[~bad], rn[~bad]; m = len(K)      # degenerate slivers
@@ -95,14 +98,14 @@ class World:
         n = nrm([-t[0], 1, -t[1]]); P = np.concatenate([[[c[0], H(c) + 0.002, c[1]]], np.stack([q[:, 0], H(q), q[:, 1]], -1), np.stack([p[:, 0], H(p) - W * 1.3, p[:, 1]], -1)]); out = np.stack([-bis[:, 0], np.full(k, 0.5), -bis[:, 1]], -1); N = np.concatenate([np.tile(n, (k + 1, 1)), nrm(out)]); cc = np.concatenate([np.ones(k + 1), np.zeros(k)]); F = []
         for i in range(k): j = (i + 1) % k; F += [(0, 1 + j, 1 + i), (1 + i, 1 + k + j, 1 + k + i), (1 + i, 1 + j, 1 + k + j)]
         if sides: P = np.concatenate([P, np.stack([p[:, 0], H(p) - depth, p[:, 1]], -1)]); N = np.concatenate([N, nrm(out * [1, 0, 1])]); cc = np.concatenate([cc, np.zeros(k)]); F += sum(([(1 + k + i, 1 + 2 * k + (i + 1) % k, 1 + 2 * k + i), (1 + k + i, 1 + k + (i + 1) % k, 1 + 2 * k + (i + 1) % k)] for i in range(k)), [])
-        a = s.r.integers(0, 4) * math.pi / 2 if uvrot else 0; R = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]]); U = (P[:, [0, 2]] - c) @ R.T / TILE.get(mat, 2) + s.r.random(2); rn = s.r.random() if rnd is None else rnd
+        a = s.r.integers(0, 4) * math.pi / 2 if uvrot else 0; R = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]]); U = (P[:, [0, 2]] - c) @ R.T / TILE.get(mat.strip('*'), 2) + s.r.random(2); rn = s.r.random() if rnd is None else rnd
         if sides: U[1 + 2 * k:] += 0.04
         s.buf(mat, area).add(P, N, U, np.stack([np.full(len(P), rn), cc], -1), np.array(F))
     # ------------------------------------------------------------ generic surfaces
     def surf(s, G, mat, area=None, uv=None, close=False, flip=False, rnd=None, face=1.0):
         """grid of points G[i,j] -> smooth surface; close joins j ends"""
         G = np.asarray(G, float); ni, nj = G.shape[:2]; du = np.gradient(G, axis=0); dv = (np.roll(G, -1, 1) - np.roll(G, 1, 1)) / 2 if close else np.gradient(G, axis=1); N = nrm(np.cross(du, dv)) * (-1 if flip else 1)
-        if uv is None: lu = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(G.mean(1), axis=0), axis=-1))]); g0 = np.concatenate([G, G[:, :1]], 1) if close else G; lv = np.concatenate([np.zeros((ni, 1)), np.cumsum(np.linalg.norm(np.diff(g0, axis=1), axis=-1), 1)], 1).mean(0); uv = np.stack(np.broadcast_arrays(lv[None, :], lu[:, None]), -1) / TILE.get(mat, 2) + s.r.random(2)
+        if uv is None: lu = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(G.mean(1), axis=0), axis=-1))]); g0 = np.concatenate([G, G[:, :1]], 1) if close else G; lv = np.concatenate([np.zeros((ni, 1)), np.cumsum(np.linalg.norm(np.diff(g0, axis=1), axis=-1), 1)], 1).mean(0); uv = np.stack(np.broadcast_arrays(lv[None, :], lu[:, None]), -1) / TILE.get(mat.strip('*'), 2) + s.r.random(2)
         if close: G = np.concatenate([G, G[:, :1]], 1); N = np.concatenate([N, N[:, :1]], 1); nj += 1
         fc = np.asarray(face, float); fc = np.broadcast_to(fc[:, None] if fc.ndim == 1 else fc, (ni, nj)); C = np.stack([np.full((ni, nj), s.r.random() if rnd is None else rnd), fc], -1)
         i, j = np.meshgrid(np.arange(ni - 1), np.arange(nj - 1), indexing='ij'); a = i * nj + j; F = np.concatenate([np.stack([a, a + nj, a + nj + 1], -1).reshape(-1, 3), np.stack([a, a + nj + 1, a + 1], -1).reshape(-1, 3)]); F = F[:, ::-1] if flip else F; s.buf(mat, area).add(G, N, uv, C.reshape(-1, 2), F)
@@ -115,7 +118,7 @@ class World:
         """path (n,3) dense polyline; up(n,3): direction of profile x; profile y = tangent x up. prof (k,2) loop. Each stone has a groove at its joints; keep(t) drops stones."""
         path = np.asarray(path, float); up = nrm(np.broadcast_to(np.asarray(up, float), path.shape)); d = np.linalg.norm(np.diff(path, axis=0), axis=1); L = np.concatenate([[0], np.cumsum(d)]); tot = L[-1]; nst = max(1, int(round(tot / joint))); prof = np.asarray(prof, float); k = len(prof); cut = np.linspace(0, tot, nst + 1); cut[1:-1] += s.r.uniform(-0.12, 0.12, max(0, nst - 1)) * joint
         at = lambda x: np.stack([np.interp(x, L, path[:, a]) for a in range(3)], -1); upat = lambda x: nrm(np.stack([np.interp(x, L, up[:, a]) for a in range(3)], -1)); cen = prof.mean(0); tan = lambda x: nrm(at(min(tot, x + 0.02)) - at(max(0, x - 0.02)))
-        pn = np.roll(prof, -1, 0) - np.roll(prof, 1, 0); pn = nrm(np.stack([pn[:, 1], -pn[:, 0]], -1)); a2 = np.sum(prof[:, 0] * np.roll(prof[:, 1], -1) - np.roll(prof[:, 0], -1) * prof[:, 1]); pn = pn * (1 if a2 > 0 else -1); pl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.roll(prof, -1, 0) - prof, axis=1))]); curv = 1 if joint <= .5 else 2; til = TILE.get(mat, 2); kp = lambda i: keep is None or (0 <= i < nst and keep((cut[i] + cut[i + 1]) / 2 / tot)); B = s.buf(mat, area)
+        pn = np.roll(prof, -1, 0) - np.roll(prof, 1, 0); pn = nrm(np.stack([pn[:, 1], -pn[:, 0]], -1)); a2 = np.sum(prof[:, 0] * np.roll(prof[:, 1], -1) - np.roll(prof[:, 0], -1) * prof[:, 1]); pn = pn * (1 if a2 > 0 else -1); pl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.roll(prof, -1, 0) - prof, axis=1))]); curv = 1 if joint <= .5 else 2; til = TILE.get(mat.strip('*'), 2); kp = lambda i: keep is None or (0 <= i < nst and keep((cut[i] + cut[i + 1]) / 2 / tot)); B = s.buf(mat, area)
         for i in range(nst):
             a, b = cut[i], cut[i + 1]
             if not kp(i): continue
@@ -136,7 +139,7 @@ class World:
         """prof: (r, y) list bottom to top outside; rad(theta, y) multiplies the radius; split: ring indices with a hard edge"""
         prof = np.asarray(prof, float); full = abs(arc[1] - arc[0] - 2 * math.pi) < 1e-6; th = np.linspace(arc[0], arc[1], m + (0 if full else 1), endpoint=not full); seg = []; st = 0
         for q in list(split) + [len(prof) - 1]: seg.append(prof[st:q + 1]); st = q
-        rn = s.r.random() if rnd is None else rnd; uo = s.r.random(2); y_ = 0; til = TILE.get(mat, 2)
+        rn = s.r.random() if rnd is None else rnd; uo = s.r.random(2); y_ = 0; til = TILE.get(mat.strip('*'), 2)
         for p in seg:
             if len(p) < 2: continue
             r = p[:, 0][:, None] * np.ones(len(th)); yy = p[:, 1][:, None] * np.ones(len(th)); r = r * rad(th[None, :], yy) if rad is not None else r; G = np.stack([r * np.sin(th), yy, r * np.cos(th)], -1); L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]); rm = max(p[:, 0].max(), 1e-3); nu = len(th) + (1 if full else 0); rep = max(1, round(2 * math.pi * rm / til)) if full else 2 * math.pi * rm / til; uv = np.stack(np.broadcast_arrays((np.arange(nu) / (len(th) if full else len(th) - 1) * rep)[None, :], ((y_ + L) / til)[:, None]), -1) + uo; y_ += L[-1]
@@ -284,7 +287,7 @@ def pier(W, x, z, y0, ycap, core=0.36, shafts=None, m=40, drum=1.1, cap=True, ba
         for (t, off, k, lump, ph) in ((0, .012, 0, 0, 0), (.04, .035, 0, 0, 0), (.08, .035, 0, 0, 0), (.11, .008, .05, 0, 0), (.25, .012, .2, .018, 0), (.42, .03, .45, .045, 0), (.52, .02, .55, .02, .39), (.62, .05, .7, .055, .39), (.74, .085, .85, .075, .39), (.78, .06, .9, .03, .39), (.82, capout * .9, 1, 0, 0), (.86, capout, 1, 0, 0), (.95, capout, 1, 0, 0), (1.0, capout * .87, 1, 0, 0)): ring(capy + t * capH, off * (1 if t > .8 else bs), k, lump=lump * bs, ph=ph)
     Y = np.array([q[0] for q in rings]); RR = np.stack([q[1] for q in rings]); fc = np.array([q[2] for q in rings]); lx = x + lean[0] * (Y - y0); lz = z + lean[1] * (Y - y0); G = np.stack([lx[:, None] + RR * np.sin(th), np.repeat(Y[:, None], m, 1), lz[:, None] + RR * np.cos(th)], -1)
     if broken is not None: jag = 0.22 * (vnoise(np.cos(th) * 1.4 + seed * 3.7, np.sin(th) * 1.4, seed) - .4); G[-1, :, 1] += jag; G[-2, :, 1] += jag * 0.95
-    til = TILE.get(mat, 2); per = max(1, round(2 * math.pi * R0.mean() * 1.15 / til)); uv = np.stack(np.broadcast_arrays((np.arange(m + 1) / m * per)[None, :], (np.concatenate([[0], np.cumsum(np.maximum(np.abs(np.diff(Y)), 0.01))]) / til)[:, None]), -1) + r.random(2); W.surf(G, mat, area, uv=uv, close=True, face=fc, rnd=r.random())
+    til = TILE.get(mat.strip('*'), 2); per = max(1, round(2 * math.pi * R0.mean() * 1.15 / til)); uv = np.stack(np.broadcast_arrays((np.arange(m + 1) / m * per)[None, :], (np.concatenate([[0], np.cumsum(np.maximum(np.abs(np.diff(Y)), 0.01))]) / til)[:, None]), -1) + r.random(2); W.surf(G, mat, area, uv=uv, close=True, face=fc, rnd=r.random())
     c = np.array([lx[-1], Y[-1], lz[-1]])
     if broken is not None: mid = c + (G[-1] - c) * 0.5; mid[:, 1] += r.uniform(-0.05, 0.12, m); P = np.concatenate([[c + [0, .06, 0]], mid, G[-1]]); F = np.array([(0, 1 + i, 1 + (i + 1) % m) for i in range(m)] + [(1 + i, 1 + m + i, 1 + m + (i + 1) % m) for i in range(m)] + [(1 + i, 1 + m + (i + 1) % m, 1 + (i + 1) % m) for i in range(m)]); W.buf('rock', area).add(P, facenorm(P, F), P[:, [0, 2]] / 2.5, (r.random(), 1.0), F)
     else: P = np.concatenate([[c], G[-1]]); F = np.array([(0, 1 + i, 1 + (i + 1) % m) for i in range(m)]); W.buf(mat, area).add(P, np.tile([0, 1., 0], (m + 1, 1)), P[:, [0, 2]] / til, (r.random(), 1.0), F)

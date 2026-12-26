@@ -1,7 +1,7 @@
 """Bakes ambient occlusion into the vertices with Cycles, cuts the world into frustum-cullable chunks and writes raw GLBs; pack.mjs compresses them."""
 import json, struct, os, time, math, numpy as np
 from geo import nrm
-UVS = 8.0; UVO = 2.0                                                               # uv stored as (uv + 2) / 8 in 16 bits
+UVS = 32.0; UVO = 1.0                                                              # uv stored as (uv + 1) / 32 in 16 bits
 def bake_ao(P, N, F, occ, dist=2.2, samples=24, threads=2):
     """per-vertex occlusion 0..1. occ: list of (P, F) that only block"""
     import bpy
@@ -38,6 +38,7 @@ def chunk(P, F, size):
     return out
 def merge_small(cs, least):
     cs = sorted(cs, key=lambda c: -len(c[1])); return cs
+WUV = ('silt', 'cliff')                                                            # these take world-space UVs in the shader
 CHUNK = dict(A=0, B=15, C=0, D=0, E=0, F=26, G=0, T=60, belfry=0, far=0)
 def local_floor(area, x, y, z, H, hA, fstair):
     from dims import hB
@@ -59,9 +60,9 @@ def finish(W, sel, raw, out, H, hA, fstair, extra):
     ao = np.ones(len(P)) if os.environ.get('NOAO') else bake_ao(P, N, F, [(pp[0], pp[4])], 2.4, int(os.environ.get('SPP', 24)))
     files = {}; 
     for i, (k, p) in enumerate(zip(keys, parts)):
-        area, mat = k; g = files.setdefault('far' if area in ('far', 'T') else 'belfry' if area == 'belfry' else area, Glb()); a = ao[off[i]:off[i + 1]]; fl = local_floor(area, p[0][:, 0], p[0][:, 1], p[0][:, 2], H, hA, fstair); C = np.stack([a, np.clip((p[0][:, 1] - fl) / 2.55, 0, 1), p[3][:, 0], p[3][:, 1]], -1); U = p[2]
+        area, mat = k; g = files.setdefault('far' if area in ('far', 'T') else 'belfry' if area == 'belfry' else area, Glb()); a = ao[off[i]:off[i + 1]]; fl = local_floor(area, p[0][:, 0], p[0][:, 1], p[0][:, 2], H, hA, fstair); C = np.stack([a, np.clip((p[0][:, 1] - fl) / 2.55, 0, 1), p[3][:, 0], p[3][:, 1]], -1); U = p[2] * (0 if mat in WUV else 1)
         for j, (u, f) in enumerate(chunk(p[0], p[4], CHUNK.get(area, 0))):
-            uu = U[u]; uu = uu - np.floor(uu.min(0)) if uu.min() < -UVO or uu.max() > UVS - UVO - .01 else uu; assert mat == 'silt' or (uu.min() >= -UVO and uu.max() <= UVS - UVO + .5), (k, uu.min(), uu.max()); g.mesh(f'{area}|{mat}|{j}', mat, p[0][u], f, p[1][u], None if mat == 'silt' else (uu + UVO) / UVS, C[u])
+            uu = U[u]; uu = uu - np.floor(uu.min(0)) if uu.min() < -UVO or uu.max() > UVS - UVO - .01 else uu; assert mat in WUV or (uu.min() >= -UVO and uu.max() <= UVS - UVO + .5), (k, uu.min(), uu.max()); g.mesh(f'{area}|{mat}|{j}', mat, p[0][u], f, p[1][u], None if mat in WUV else (uu + UVO) / UVS, C[u])
     g = files.setdefault('shadow', Glb()); [g.mesh(f'shadow|{j}', 'shadow', pp[0][u], f) for j, (u, f) in enumerate(chunk(pp[0], pp[4], 40))]
     args = []; names = []
     for n, g in files.items(): s = g.write(f'{raw}/{n}.glb'); args += [f'{raw}/{n}.glb', f'{out}/{n}.glb']; names.append(n)

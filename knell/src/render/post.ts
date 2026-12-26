@@ -97,7 +97,7 @@ void main() {
   vec3 v = agx( h ); float l = dot( v, vec3( 0.2126, 0.7152, 0.0722 ) );
   v = pow( max( v * gain + lift * ( 1.0 - v ), 0.0 ), gamma ); v = mix( v, v * v * ( 3.0 - 2.0 * v ), b.x ); v = max( v, 0.0 );
   v *= mix( shTint, hiTint, smoothstep( 0.12, 0.78, l ) ); v = OUT * v; l = dot( v, vec3( 0.2126, 0.7152, 0.0722 ) ); v = mix( vec3( l ), v, b.y * ( 1.0 - c.y ) );
-  if ( c.z > 0.0 ) { float e = smoothstep( 0.18, 0.95, r + 0.10 * sin( uv.x * 9.0 + d.x * 2.0 ) * sin( uv.y * 7.0 - d.x * 1.4 ) ); v = mix( v, v * vec3( 0.62, 0.10, 0.06 ) + vec3( 0.10, 0.006, 0.0 ), e * c.z * 0.85 ); }
+  if ( c.z > 0.0 ) { float e = smoothstep( 0.34, 1.05, r + 0.10 * sin( uv.x * 9.0 + d.x * 2.0 ) * sin( uv.y * 7.0 - d.x * 1.4 ) ); v = mix( v, v * vec3( 0.55, 0.12, 0.09 ) + vec3( 0.05, 0.004, 0.0 ), e * c.z * 0.8 ); }
   v += ( h1( gl_FragCoord.xy + fract( d.x * 7.31 ) * 311.0 ) + h1( gl_FragCoord.yx + fract( d.x * 3.17 ) * 173.0 ) - 1.0 ) * b.w * ( 1.0 - 0.55 * l );
   v = mix( v, fadeCol, c.x ); if ( c.w > 0.0 ) v *= step( c.w * 0.115, min( uv.y, 1.0 - uv.y ) );
   v = clamp( v, 0.0, 1.0 ); o = vec4( v, d.z > 0.5 ? dot( v, vec3( 0.299, 0.587, 0.114 ) ) : 1.0 );

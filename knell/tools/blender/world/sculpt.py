@@ -74,7 +74,7 @@ def headstone(i):
         if i % 4 == 2: d = smax(d, -(ell(q, (w * .9, h * r2[0], t), (.09, .11, .06))), .02)
         if br is not None: d = smax(d, (y - h * br) + tilt * x + 0.05 * n3(p, 3.5, i + 7) + .02 * n3(p, 9, i), .012)
         return d + 0.0045 * n3(p, 7, i + 9) + 0.003 * n3(p, 16, i + 11)
-    return solid(f'head{i}', f, (-.48, -.36, -.16), (.48, 1.5, .16), 0.0155, 760 if br is None else 480, 'ashlar', key=str((w, h, t, br, tilt, kind, r2[0])))
+    return solid(f'head{i}', f, (-.48, -.36, -.16), (.48, 1.5, .16), 0.0155, 470 if br is None else 330, 'ashlar', key=str((w, h, t, br, tilt, kind, r2[0])))
 def saint(i):
     """headless saint, weathered: heavy vestment folds, hands at the breast or gone. Stands 1.6 m to the neck"""
     r = np.random.default_rng(400 + i); ph = r.uniform(0, 6, 4); hold = i % 3; sway = r.uniform(-.05, .05); r3 = r.choice([-1, 1], 2)
@@ -87,7 +87,7 @@ def saint(i):
         if hold == 1: d = np.minimum(d, boxd(q, (0, 1.10, .27), (.10, .13, .035), .012))
         d = smin(d, np.hypot(np.hypot(x / 1.15, (z + .01)) - .105, (y - 1.485 + .10 * z) * 1.25) - .042 + .008 * np.sin(th * 7 + 1), .03); d = smin(d, np.maximum(np.hypot(x, z + .01) - .068, y - 1.60), .025); d = smax(d, y - 1.575 - .35 * x * r3[0] + .03 * n3(p, 6, i + 5), .012)
         return d + .0055 * n3(p, 6, i + 2) + .0035 * n3(p, 14, i + 3) + .012 * np.maximum(n3(p, 2.6, i + 9) - .35, 0)
-    return solid(f'saint{i}', f, (-.5, -.12, -.42), (.5, 1.72, .46), 0.0165, 2600, 'ashlar', key=str((ph, hold, sway, r3)))
+    return solid(f'saint{i}', f, (-.5, -.12, -.42), (.5, 1.72, .46), 0.0165, 1900, 'ashlar', key=str((ph, hold, sway, r3)))
 def skull(tris=420):
     def f(p):
         x, y, z = np.abs(p[..., 0]), p[..., 1], p[..., 2]; q = np.stack([x, y, z], -1); d = ell(q, (0, .035, -.022), (.070, .072, .088)); d = smin(d, ell(q, (0, .012, .035), (.055, .055, .055)), .02); d = smin(d, boxd(q, (0, -.035, .052), (.034, .040, .026), .015), .022); d = smin(d, capsule(q, (.050, -.012, .052), (.058, -.018, -.005), .009, .007), .010); d = smin(d, capsule(q, (.050, -.040, .008), (.018, -.085, .062), .012, .011), .008); d = smin(d, ell(q, (0, -.088, .064), (.022, .011, .013)), .01)
